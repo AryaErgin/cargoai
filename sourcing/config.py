@@ -20,7 +20,7 @@ def _bounded_int(name, default, minimum, maximum):
 
 
 def max_carriers():
-    return _bounded_int("CARGOAI_RFQ_MAX_CARRIERS", DEFAULT_MAX_CARRIERS, 1, 20)
+    return _bounded_int("CARGOAI_RFQ_MAX_CARRIERS", DEFAULT_MAX_CARRIERS, 1, DEFAULT_MAX_CARRIERS)
 
 
 def response_hours():

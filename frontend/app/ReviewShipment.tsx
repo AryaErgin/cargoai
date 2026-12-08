@@ -152,7 +152,11 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
         </select></label>
         {selector("Customer", "customer_id", lookups?.customers || [], true)}
         <label>Incoterm<input value={shipment.incoterm} onChange={event => edit("incoterm", event.target.value)} /></label>
-        <label>Commodity (optional)<input maxLength={255} value={shipment.commodity} onChange={event => edit("commodity", event.target.value)} /></label>
+        <div className="review-field">
+          <label>Commodity (optional)<input maxLength={255} value={shipment.commodity} aria-describedby="commodity-hint"
+            onChange={event => edit("commodity", event.target.value)} /></label>
+          <span id="commodity-hint" className="input-hint">Shared with carriers in RFQs. Do not include customer names.</span>
+        </div>
         <div className="review-field">
           <label>Gross weight (kg, optional)<input inputMode="decimal" value={shipment.gross_weight_kg}
             aria-invalid={weightError ? true : undefined} aria-describedby={weightError ? "gross-weight-error" : undefined}

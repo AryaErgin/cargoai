@@ -27,7 +27,6 @@ from sourcing.reference import new_outbound_message_id, new_reference_code
 from sourcing.rfq_template import TEMPLATE_VERSION, RFQContext, render_rfq
 
 MODE = "OCEAN_FCL"
-SENT_STATUSES = frozenset({"SENT", "REPLIED", "CLOSED"})
 
 
 def command(function):

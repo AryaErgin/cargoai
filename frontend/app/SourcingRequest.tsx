@@ -17,6 +17,8 @@ const STATUS_LABELS: Record<SourcingStatus, string> = {
 };
 
 const RATE_AVAILABLE_MESSAGE = "A rate is now available for this shipment. Recalculate the quote.";
+const EXISTING_REQUEST_MESSAGE =
+  "A carrier sourcing request for this shipment is already in progress. Refresh status to see its progress.";
 
 function draftsMessage(count: number): string {
   return `${count} RFQ ${count === 1 ? "draft" : "drafts"} prepared for internal review. Nothing has been sent.`;
@@ -58,7 +60,9 @@ export default function SourcingRequest({ request, onRecalculate, blockedReason 
       const result = await startSourcing(request);
       if (generation.current !== current) return;
       setStarted(result);
-      setNoCarrier(result.sourcing_status === "NO_CARRIER_AVAILABLE" || result.rfq_drafts_created === 0);
+      // An existing open request legitimately reports 0 newly created drafts; that is not "no carrier".
+      setNoCarrier(result.sourcing_status === "NO_CARRIER_AVAILABLE"
+        || (!result.already_existed && result.rfq_drafts_created === 0));
     } catch (failure) {
       if (generation.current !== current) return;
       if (failure instanceof ApiError && failure.code === "RATE_AVAILABLE") setRateAvailable(true);
@@ -94,8 +98,9 @@ export default function SourcingRequest({ request, onRecalculate, blockedReason 
       </button>}
     {blockedReason && !started && <p id="sourcing-blocked-reason" className="input-hint">{blockedReason}</p>}
     {started && !noCarrier && <p role="status">
-      {started.nothing_sent ? draftsMessage(started.rfq_drafts_created) : `${started.rfq_drafts_created} RFQ drafts prepared for internal review.`}
-      {started.already_existed && " A sourcing request for this shipment already existed."}
+      {started.already_existed
+        ? EXISTING_REQUEST_MESSAGE
+        : started.nothing_sent ? draftsMessage(started.rfq_drafts_created) : `${started.rfq_drafts_created} RFQ drafts prepared for internal review.`}
     </p>}
     {noCarrier && <p role="status">No suitable carrier configured. Add rates manually or configure carriers for this lane.</p>}
     {status && <dl className="sourcing-status" aria-label="Sourcing status">

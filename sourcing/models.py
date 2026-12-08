@@ -45,8 +45,10 @@ class StartSourcing(BaseModel):
     @field_validator("gross_weight_kg", mode="before")
     @classmethod
     def decimal_string_weight(cls, value):
-        if value is None or isinstance(value, Decimal):
-            parsed = value
+        if isinstance(value, Decimal):
+            value = format(value, "f") if value.is_finite() else ""
+        if value is None:
+            parsed = None
         elif isinstance(value, str) and _WEIGHT.fullmatch(value.strip()):
             try:
                 parsed = Decimal(value.strip())

@@ -263,6 +263,7 @@ def test_response_due_defaults_to_48_hours(monkeypatch):
 
 @pytest.mark.parametrize("name,value", [("CARGOAI_RFQ_RESPONSE_HOURS", "0"), ("CARGOAI_RFQ_RESPONSE_HOURS", "1.5"),
                                         ("CARGOAI_RFQ_MAX_CARRIERS", "-1"), ("CARGOAI_RFQ_MAX_CARRIERS", "500"),
+                                        ("CARGOAI_RFQ_MAX_CARRIERS", "6"),
                                         ("CARGOAI_RFQ_MESSAGE_DOMAIN", "bad domain"),
                                         ("CARGOAI_RFQ_MESSAGE_DOMAIN", "x>@evil.example.com")])
 def test_invalid_configuration_fails_closed(monkeypatch, name, value):

@@ -122,6 +122,18 @@ describe("Request carrier rates panel", () => {
     expect(screen.queryByRole("button", { name: "Refresh status" })).toBeNull();
   });
 
+  it("treats an already existing request with 0 new drafts as in progress, not as no carrier", async () => {
+    startHandler = async () => response({ ...started, rfq_drafts_created: 0, already_existed: true, ...leaks });
+    await calculateWithoutRate();
+    fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
+    await screen.findByText(/already in progress/);
+    expect(screen.queryByText(/No suitable carrier configured/)).toBeNull();
+    expect(screen.queryByText(/0 RFQ drafts/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+    expect((await screen.findByLabelText("Sourcing status")).textContent).toContain("Awaiting carrier replies");
+    expectNoLeaks();
+  });
+
   it("shows the no-carrier message for a NO_CARRIER_AVAILABLE error code", async () => {
     startHandler = async () => response({ detail: { status: "NO_CARRIER_AVAILABLE", error: "No carriers" } }, 422);
     await calculateWithoutRate();
@@ -204,6 +216,8 @@ describe("Commodity and gross weight", () => {
     extraction = { ...extracted, commodity: "  Machinery parts ", gross_weight_kg: 12500.5 };
     await extractOnly();
     expect(commodityInput().value).toBe("Machinery parts");
+    expect(document.getElementById(commodityInput().getAttribute("aria-describedby") ?? "")?.textContent)
+      .toBe("Shared with carriers in RFQs. Do not include customer names.");
     expect(weightInput().value).toBe("12500.5");
     expect(screen.queryByText(/Gross weight must be/)).toBeNull();
   });

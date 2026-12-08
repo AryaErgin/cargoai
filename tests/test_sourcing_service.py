@@ -120,7 +120,8 @@ def test_cancelled_request_does_not_block_a_new_one(sourcing_world):
     {"dangerous_goods": True}, {"dangerous_goods": None}, {"dangerous_goods": "false"},
     {"container_count": 0}, {"container_count": 1.5}, {"container_count": True},
     {"gross_weight_kg": 18000.5}, {"gross_weight_kg": "12.3456"}, {"gross_weight_kg": "0"}, {"gross_weight_kg": "-1"},
-    {"gross_weight_kg": "1e5"}, {"requested_currency": "US"}, {"tenant_id": "x"}, {"sell_price": "100"},
+    {"gross_weight_kg": "1e5"}, {"gross_weight_kg": Decimal("1E+16")}, {"gross_weight_kg": Decimal("1.2345")},
+    {"gross_weight_kg": Decimal("NaN")}, {"requested_currency": "US"}, {"tenant_id": "x"}, {"sell_price": "100"},
     {"commodity": "x" * 300},
 ])
 def test_invalid_input_rejected_without_writes(sourcing_world, changes):

@@ -9,3 +9,4 @@ cargoai.db
 *.db-wal
 .pytest_cache/
 backend.log
+*.log
