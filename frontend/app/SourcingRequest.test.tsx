@@ -300,3 +300,32 @@ describe("Commodity and gross weight", () => {
     expect(bodyOf("/sourcing/requests").gross_weight_kg).toBe("1000");
   });
 });
+
+describe("Past cargo ready date", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const warning = () => screen.queryByText(/is in the past/);
+
+  it("warns but does not block when the date is before today", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+    await extractOnly();
+    expect(warning()?.textContent).toContain("2026-10-15");
+    await calculate();
+    const button = screen.getByRole("button", { name: "Request carrier rates" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await screen.findByText(/3 RFQ drafts prepared/);
+    expect(bodyOf("/sourcing/requests").effective_date).toBe("2026-10-15");
+  });
+
+  it("shows no warning for today or a future date and clears after correction", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 15, 9, 0));
+    await extractOnly();
+    expect(warning()).toBeNull();
+    fireEvent.change(screen.getByLabelText("Pricing date"), { target: { value: "2026-10-14" } });
+    expect(warning()).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("Pricing date"), { target: { value: "2026-11-01" } });
+    expect(warning()).toBeNull();
+  });
+});

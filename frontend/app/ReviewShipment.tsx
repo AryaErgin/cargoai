@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, pricingApi, type Lookups, type CustomerQuote, type Option } from "../lib/pricing";
-import { buildSourcingRequest, grossWeightError, type SourcingRequestBody } from "../lib/sourcing";
+import { buildSourcingRequest, grossWeightError, pastCargoReadyWarning, type SourcingRequestBody } from "../lib/sourcing";
 import QuotationDraft from "./QuotationDraft";
 import SourcingRequest from "./SourcingRequest";
 
@@ -38,6 +38,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
   // Set only when the last calculation failed with NO_RATE_FOUND; keyed by the pricing revision.
   const [sourcing, setSourcing] = useState<{ revision: number; request: SourcingRequestBody; blockedReason: string | null } | null>(null);
   const weightError = grossWeightError(shipment.gross_weight_kg);
+  const pastDateWarning = pastCargoReadyWarning(shipment.effective_date);
   const revision = useRef(0);
   const alive = useRef(true);
 
@@ -145,7 +146,12 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
         {selector("Destination", "destination_location_id", lookups?.locations || [])}
         {selector("Equipment", "equipment_type_id", lookups?.equipment || [])}
         <label>Container quantity<input type="number" min="1" step="1" value={shipment.container_count} onChange={event => edit("container_count", event.target.value)} /></label>
-        <label>Pricing date<input type="date" value={shipment.effective_date} onChange={event => edit("effective_date", event.target.value)} /></label>
+        <div className="review-field">
+          <label>Pricing date<input type="date" value={shipment.effective_date}
+            aria-describedby={pastDateWarning ? "past-date-warning" : undefined}
+            onChange={event => edit("effective_date", event.target.value)} /></label>
+          {pastDateWarning && <span id="past-date-warning" className="field-warning" role="status">{pastDateWarning}</span>}
+        </div>
         <label>Quote currency<input maxLength={3} value={shipment.requested_currency} onChange={event => edit("requested_currency", event.target.value.toUpperCase())} /></label>
         <label>Dangerous goods<select value={shipment.dangerous_goods} onChange={event => edit("dangerous_goods", event.target.value)}>
           <option value="">Unknown — confirm</option><option value="false">No</option><option value="true">Yes — unsupported</option>

@@ -28,7 +28,7 @@ Port of loading (POL): Shanghai (CNSHA)
 Port of discharge (POD): Mersin (TRMER)
 Equipment: 2 x 40HC
 Commodity: Household textiles
-Gross weight: 18,500.5 kg
+Gross weight: 18,500.5 kg total (approx. 9,250 kg per container)
 Cargo ready date: 2026-11-20
 Incoterm: FOB
 Dangerous goods: No
@@ -36,7 +36,7 @@ Dangerous goods: No
 Please reply by 2026-11-11 12:00 UTC and state in your reply:
 - Ocean freight per container
 - Surcharges (e.g. BAF, GRI) and their basis
-- Origin and destination local charges
+- Destination local charges
 - Currency
 - Rate validity (from / to)
 - Transit time
@@ -107,7 +107,7 @@ def test_outbound_message_id(monkeypatch):
 # --- Template ---------------------------------------------------------------------------------------
 
 def test_template_golden_file():
-    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v2"
+    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v3"
     assert render_rfq(context()) == (GOLDEN_SUBJECT, GOLDEN_BODY)
 
 
@@ -119,10 +119,12 @@ def test_template_optional_fields_and_missing_locode():
 
 
 @pytest.mark.parametrize("commodity,weight,commodity_line,weight_line", [
-    ("Household textiles", Decimal("18500"), "Commodity: Household textiles", "Gross weight: 18,500 kg"),
+    ("Household textiles", Decimal("18500"), "Commodity: Household textiles",
+     "Gross weight: 18,500 kg total (approx. 9,250 kg per container)"),
     (None, None, "Commodity: To be advised", "Gross weight: To be advised"),
     ("Household textiles", None, "Commodity: Household textiles", "Gross weight: To be advised"),
-    (None, Decimal("18500.250"), "Commodity: To be advised", "Gross weight: 18,500.25 kg"),
+    (None, Decimal("18500.250"), "Commodity: To be advised",
+     "Gross weight: 18,500.25 kg total (approx. 9,250 kg per container)"),
     ("   ", None, "Commodity: To be advised", "Gross weight: To be advised"),
 ])
 def test_template_commodity_and_weight_combinations(commodity, weight, commodity_line, weight_line):
@@ -143,11 +145,13 @@ def test_weight_format_rejects_invalid_values(value):
 
 
 @pytest.mark.parametrize("changes,commodity_line,weight_line", [
-    ({"commodity": "Machine parts", "gross_weight_kg": "18500"}, "Commodity: Machine parts", "Gross weight: 18,500 kg"),
+    ({"commodity": "Machine parts", "gross_weight_kg": "18500"}, "Commodity: Machine parts",
+     "Gross weight: 18,500 kg total (approx. 9,250 kg per container)"),
     ({}, "Commodity: To be advised", "Gross weight: To be advised"),
     ({"commodity": "  ", "gross_weight_kg": None}, "Commodity: To be advised", "Gross weight: To be advised"),
     ({"commodity": "Machine parts"}, "Commodity: Machine parts", "Gross weight: To be advised"),
-    ({"gross_weight_kg": "9999.125"}, "Commodity: To be advised", "Gross weight: 9,999.125 kg"),
+    ({"gross_weight_kg": "9999.125"}, "Commodity: To be advised",
+     "Gross weight: 9,999.125 kg total (approx. 5,000 kg per container)"),
 ])
 def test_drafts_created_with_or_without_optional_cargo_facts(sourcing_world, changes, commodity_line, weight_line):
     world = sourcing_world

@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from database.models import (Tenant, Location, LocationGroup, LocationGroupMember, EquipmentType,
                              EquipmentAlias, Supplier, ChargeType, SourceDocument)
-from database.repositories.tenant_repository import create_tenant
+from database.repositories.tenant_repository import create_tenant, set_rfq_sender
 from database.repositories.rate_repository import create_rate_sheet, create_rate, create_rate_charge
 from database.repositories.pricing_rule_repository import create_pricing_rule
 from database.repositories.exchange_rate_repository import create_exchange_rate
@@ -112,6 +112,9 @@ def seed_demo_fx(session, tenant_id):
 
 # Synthetic carriers only (example.com addresses). Lanes TR->CN and Shanghai->Mersin have no rate,
 # so the demo can trigger "Request carrier rates"; CN ports->Ambarli has an (October-only) rate.
+DEMO_RFQ_SENDER = {"name": "Demo Pricing Desk", "email": "pricing@demo-forwarder.example.com",
+                   "phone": "+00 000 000 0000"}  # synthetic, not a real number
+
 DEMO_CARRIERS = (
     ("Demo Ocean Carrier", "OCEAN_CARRIER", "rates.demo-ocean@example.com", (
         {"origin": ("group", "CHINA_MAIN_PORTS"), "destination": ("country", "TR")},)),
@@ -138,8 +141,11 @@ def _capability_target(session, tenant_id, side, target):
 
 
 def seed_demo_sourcing(session, tenant_id):
-    """Idempotent synthetic carriers, RFQ contacts and lane capabilities for the demo tenant."""
+    """Idempotent synthetic carriers, RFQ contacts, lane capabilities and RFQ sender for the demo tenant."""
     created = {"carriers": 0, "contacts": 0, "capabilities": 0}
+    tenant = session.get(Tenant, tenant_id)
+    if not (tenant.rfq_sender_name or tenant.rfq_sender_email or tenant.rfq_sender_phone):
+        set_rfq_sender(session, tenant_id, **DEMO_RFQ_SENDER)  # never overwrites a configured profile
     for name, supplier_type, email, capabilities in DEMO_CARRIERS:
         supplier = find_supplier_by_name(session, tenant_id, name)
         if supplier is None:

@@ -629,5 +629,6 @@ textarea:focus {
 .sourcing-status dd { margin: 0; font-weight: 600; }
 .sourcing-recalculate { display: grid; gap: 8px; justify-items: start; }
 .field-error { color: #8d3030; font-size: 12px; }
+.field-warning { color: #7a5200; font-size: 12px; }
 .review-grid input[aria-invalid="true"] { border-color: #d77a7a; }
 .review-field { display: grid; gap: 6px; align-content: start; }

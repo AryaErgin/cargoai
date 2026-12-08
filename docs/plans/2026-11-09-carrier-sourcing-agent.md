@@ -670,3 +670,32 @@ cancel/mark-sent/export-eml), F1 + F2 button panel, tests, review.
 ### Phase 2 (after user approval)
 Migration `0006` for `carrier_replies` / `carrier_quote_lines`, B8-B13, B15 internal router behind the
 loopback operator mode, F3 operator screen, retention purge, carrier-reply benchmark, rest of CLI, B17 docs.
+
+### Phase 1 follow-up (2026-12-08): RFQ template v3
+User-requested changes after reviewing a real draft:
+1. Gross weight renders as `18,500 kg total (approx. 9,250 kg per container)`; per-container share rounded
+   half-up to whole kg (to 3 decimals if that would be 0, omitted if still 0); single-container shipments
+   show the total only.
+2. The browser warns (never blocks) when the cargo-ready / pricing date is before the browser's local today.
+3. Requested charge lines depend on the incoterm: the single Incoterms code found as a whole word in the
+   free-text field, case-insensitive ("FOB, Shanghai", "(FCA)", "Incoterm: FOB"); none or several
+   different codes -> default:
+   - EXW: pickup / pre-carriage, origin local charges incl. export clearance, destination local charges.
+   - FCA, FOB: destination local charges only (user decision: never ask origin charges).
+   - CFR, CIF, CPT, CIP: origin local charges only.
+   - Anything else (FAS, D-terms, unknown, unspecified): origin and destination local charges (unchanged v2 wording).
+4. Signature: sender name, company, `Email:`, `Phone:` from the tenant RFQ sender profile
+   (`tenants.rfq_sender_name/email/phone`, migration `0006_rfq_sender`); unset lines are omitted, so with no
+   profile only the company name remains. Set via `python -m sourcing.cli sender`. The demo seed fills a
+   synthetic profile only when none is configured.
+
+Assumptions (conservative, revisit with the user):
+- Under C-terms the customer is assumed to be the seller arranging main carriage, so destination charges are
+  not requested. Under D-terms the default (both sides) is kept; on-carriage/duties are out of scope.
+- The `.eml` From address is unchanged (`--from-address` / `rfq@<domain>`); the sender e-mail is only shown in
+  the signature.
+- Existing drafts keep their stored v2 text; only new drafts use v3.
+- Sender names may not contain `---` (reserved for the reference marker). Re-running the demo seed
+  refills an empty demo-tenant profile (never overwrites a configured one).
+
+Phase 2 note: its reply tables now need migration `0007` (0006 is taken by the sender profile).

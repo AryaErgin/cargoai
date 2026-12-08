@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "./pricing";
-import { buildSourcingRequest, getSourcingStatus, grossWeightError, parseStartResult, parseStatusResult, startSourcing } from "./sourcing";
+import {
+  buildSourcingRequest, getSourcingStatus, grossWeightError, localIsoDate, parseStartResult, parseStatusResult,
+  pastCargoReadyWarning, startSourcing,
+} from "./sourcing";
 
 function response(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -103,5 +106,20 @@ describe("gross weight", () => {
     const body = buildSourcingRequest({ ...input, commodity: "  Spare parts ", gross_weight_kg: " 12500.5 " });
     expect(body).toMatchObject({ commodity: "Spare parts", gross_weight_kg: "12500.5" });
     expect(() => buildSourcingRequest({ ...input, gross_weight_kg: "1e3" })).toThrow(/positive number in kg/);
+  });
+});
+
+describe("past cargo ready date warning", () => {
+  it("warns only for valid dates before today", () => {
+    expect(pastCargoReadyWarning("2026-12-07", "2026-12-08")).toContain("2026-12-07 is in the past");
+    expect(pastCargoReadyWarning("2025-12-31", "2026-01-01")).not.toBeNull();
+    for (const value of ["2026-12-08", "2026-12-09", "2027-01-01", "", "   ", null, undefined, "15.10.2026", "2026-1-5"]) {
+      expect(pastCargoReadyWarning(value, "2026-12-08")).toBeNull();
+    }
+  });
+
+  it("uses the browser's local calendar date", () => {
+    expect(localIsoDate(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+    expect(localIsoDate(new Date(2026, 11, 31, 0, 0))).toBe("2026-12-31");
   });
 });

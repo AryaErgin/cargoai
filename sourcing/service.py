@@ -121,6 +121,8 @@ def _draft_rfqs(session, tenant_id, quote_request, now):
             destination_locode=destination.un_locode, equipment_code=equipment.canonical_code,
             container_count=quote_request.container_count, cargo_ready_date=quote_request.effective_date,
             dangerous_goods=quote_request.dangerous_goods, response_due_at=due, forwarder_name=tenant.name,
+            sender_name=tenant.rfq_sender_name, sender_email=tenant.rfq_sender_email,
+            sender_phone=tenant.rfq_sender_phone,
             incoterm=quote_request.incoterm, commodity=quote_request.commodity,
             gross_weight_kg=quote_request.gross_weight_kg))
         create_carrier_rfq(session, tenant_id, quote_request_id=quote_request.id, supplier_id=candidate.supplier.id,

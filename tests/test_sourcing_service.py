@@ -71,7 +71,7 @@ def test_reverse_lane_creates_request_and_drafts(sourcing_world):
     assert {rfq.status for rfq in rfqs} == {"DRAFT"}
     assert sorted(rfq.selection_metadata["rank"] for rfq in rfqs) == [1, 2]
     assert all(rfq.response_due_at == FIXED_NOW + timedelta(hours=48) for rfq in rfqs)
-    assert all(rfq.template_version == "rfq_ocean_fcl_en_v2" and rfq.sent_at is None for rfq in rfqs)
+    assert all(rfq.template_version == "rfq_ocean_fcl_en_v3" and rfq.sent_at is None for rfq in rfqs)
     assert {rfq.recipient_email for rfq in rfqs} == {"quotes.anatolia@example.com", "rfq.blueline@example.com"}
     assert len({rfq.outbound_message_id for rfq in rfqs}) == 2
 

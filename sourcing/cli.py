@@ -7,6 +7,7 @@
     python -m sourcing.cli cancel RFQ_ID
     python -m sourcing.cli mark-sent RFQ_ID [--sent-at ISO8601]
     python -m sourcing.cli export-eml RFQ_ID --output PATH [--from-address ADDRESS]
+    python -m sourcing.cli sender [--name TEXT] [--email ADDRESS] [--phone TEXT] [--clear]
 
 Tenant defaults to CARGOAI_DEMO_TENANT_ID. Nothing is ever sent from this tool.
 """
@@ -19,6 +20,7 @@ import sys
 from uuid import UUID
 
 from database.session import get_engine, session_scope
+from database.repositories import tenant_repository
 from sourcing import config, service
 from sourcing.exceptions import SourcingError
 
@@ -47,7 +49,28 @@ def _parser():
     export.add_argument("rfq_id", type=UUID)
     export.add_argument("--output", type=Path, required=True)
     export.add_argument("--from-address", default=None, help="defaults to rfq@<CARGOAI_RFQ_MESSAGE_DOMAIN>")
+    sender = commands.add_parser("sender", help="show or set the RFQ signature (name/email/phone); "
+                                 "given fields change, an empty value clears one, others are kept. "
+                                 "Note: re-running the demo seed refills an empty demo profile")
+    sender.add_argument("--name")
+    sender.add_argument("--email")
+    sender.add_argument("--phone")
+    sender.add_argument("--clear", action="store_true", help="remove the whole sender profile")
     return parser
+
+
+def _sender(session, tenant_id, args):
+    tenant = tenant_repository.get_tenant(session, tenant_id)
+    if tenant is None:
+        raise LookupError("Tenant not found")
+    current = tenant_repository.rfq_sender(tenant)
+    if args.clear:
+        return tenant_repository.set_rfq_sender(session, tenant_id)
+    changes = {key: value for key, value in (("name", args.name), ("email", args.email), ("phone", args.phone))
+               if value is not None}
+    if not changes:
+        return current
+    return tenant_repository.set_rfq_sender(session, tenant_id, **{**current, **changes})
 
 
 def _tenant(args):
@@ -80,6 +103,8 @@ def _run(session, tenant_id, args):
         eml = service.export_rfq_eml(session, tenant_id, args.rfq_id, from_address=from_address)
         args.output.write_bytes(eml)
         return {"rfq_id": str(args.rfq_id), "written": str(args.output), "bytes": len(eml), "sent": False}
+    if args.command == "sender":
+        return _sender(session, tenant_id, args)
     raise SourcingError(f"Unknown command {args.command}")
 
 
@@ -93,7 +118,7 @@ def main(argv=None, *, engine=None, stdout=None, stderr=None):
     except SourcingError as error:
         print(f"error: {error.code}: {error}", file=stderr)
         return 2
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, LookupError) as error:
         print(f"error: {type(error).__name__}: {error}", file=stderr)
         return 2
     try:

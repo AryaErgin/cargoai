@@ -92,6 +92,22 @@ export function grossWeightError(value: string | null | undefined): string | nul
   return null;
 }
 
+/** Today's date in the browser's local time zone as YYYY-MM-DD. */
+export function localIsoDate(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * Warning (never a blocker) when the cargo-ready / pricing date lies before today: carriers receive
+ * this date in RFQs. Returns null for empty, malformed, today or future dates.
+ */
+export function pastCargoReadyWarning(value: string | null | undefined, today: string = localIsoDate()): string | null {
+  const text = (value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || text >= today) return null;
+  return `Cargo ready date ${text} is in the past. Check it before requesting carrier rates; carriers will see this date.`;
+}
+
 /**
  * Builds the POST body from an explicit allowlist. Unknown keys (e.g. a tenant id) are never copied.
  * Empty optional values are omitted. Throws if the shipment is not sourceable (DG must be false).
