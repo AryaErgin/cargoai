@@ -95,8 +95,8 @@ CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, d
 
 ## 5. Şu anki durum (10 Aralık 2026)
 
-- Dal **`tedarik-ajani`**. Son uygulama commit’i `60064a6`, başlangıç noktası `2421cf6`. Bu kaydı içeren devir commit’i için `git log -1 --oneline -- AGENTS.md` çalıştır.
-- Grup sonu testleri: **1.152 backend testi ve 5 alt test** (WSL Ubuntu), **230 frontend testi** (Windows) geçti. TypeScript tip kontrolü geçti. Backend paketinde FastAPI'nin OpenTelemetry kullanımıyla ilgili bir bağımlılık uyarısı görüldü.
+- Dal **`tedarik-ajani`**. Son uygulama commit’i `732c8bf`, başlangıç noktası `c9184b7`. Bu kaydı içeren devir commit’i için `git log -1 --oneline -- AGENTS.md` çalıştır.
+- Grup sonu testleri: **1.169 backend testi ve 5 alt test** (WSL Ubuntu), **230 frontend testi** (Windows) geçti. TypeScript tip kontrolü geçti. Backend paketinde FastAPI'nin OpenTelemetry kullanımıyla ilgili bir bağımlılık uyarısı görüldü.
 - Bitti:
   - Talep ayrıştırma, fiyat motoru, çok kiracılı DB, e-posta intake.
   - Aşama 1 (tedarik ajanı): taşıyıcı seçimi (en fazla 5), İngilizce RFQ şablonu v4, `.eml` dışa aktarma, 48 saat cevap süresi, demo verisi, CLI, "Request carrier rates" paneli.
@@ -107,7 +107,8 @@ CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, d
   - P2-B0 ve P2-B1/F1 tamamlandı. Pickup adresi, DDP gümrükleme hizmet ücreti ve iptal edilen RFQ'ların ayrı sayımı devrede.
   - P2-B2/B3 tamamlandı (`2421cf6`). Migration 0009 taşıyıcı yanıt tablolarını ve RFQ'da istenen masraf kalemlerinin kaydını ekledi.
   - P2-B3a/B4/B5 tamamlandı. RFQ v6 satıcının ön taşımasını adres varsa ister. E-posta ve yapıştırılan metin okunur. Eşleştirme aynı kiracıdaki referans kodlarını ve ileti kimliklerini kullanır. Çelişkili eşleşmeler elle incelenmek üzere adaylarla döner.
-- **Sıradaki görev P2-B6.** Yanıtı kaydetme, elle atama, yeniden atama ve yok sayma komutlarını bu işlevlere bağla (plan 18.16).
+  - P2-B6 ile e-posta ve yapıştırılan yanıtların kaydı, elle atama, yeniden atama ve yok sayma işlemleri backend'e eklendi. Aynı iletiyi yeniden yüklemek ikinci teklif üretmez. Müşteri ve operatör sayaçları, eşleşmiş yanıtı olan her RFQ'yu bir kez sayar.
+- **Sıradaki görev P2-B7.** Taşıyıcı teklifinin veri şeması, parasal tutarların ayrıştırılması ve masraf kalemlerinin eşlenmesi (plan 18.16). Sayı biçimleri için 18.20'deki son kullanıcı kararını uygula.
 
 ---
 
@@ -142,8 +143,8 @@ CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, d
 Ara adımlarda yalnızca ilgili testleri çalıştır. Grup sonunda tam backend ve frontend test paketlerini birer kez, sırayla çalıştır ve tip kontrolünü yap. Paralel çalışan ajanlar ikinci bir tam test çalışması başlatmasın. Öz-incelemeden sonra devir satırını ekle, commit'le, `git push origin tedarik-ajani` ile gönder ve sonucu Türkçe özetle.
 
 1. **Durum kontrolü:** `git pull --ff-only`, `git log -5` ve Devir günlüğünden son durumu doğrula.
-2. **P2-B6:** Yanıt kaydı, atama, yeniden atama ve yok sayma komutları.
-3. **Aşama 2a devamı:** P2-B6 sonrasında bölüm 18.16'daki sırayı izle. Pickup adresi migration 0008'de, yanıt tabloları 0009'da.
+2. **P2-B7:** Taşıyıcı teklif şemasını, tutar ayrıştırıcısını ve masraf kalemlerinin eşlemesini testleriyle tamamla.
+3. **Aşama 2a devamı:** P2-B7 sonrasında bölüm 18.16'daki sırayı izle. Pickup adresi migration 0008'de, yanıt tabloları 0009'da.
 4. **Aşama 2b** (bölüm 19) — **kullanıcı onay verince:** Excel/PDF tarife okuma, WhatsApp metni/ekran görüntüsü, kaynak bağlantısı, karşılaştırma tablosu, müşteriye TR/EN teklif maili, hatırlatma listesi, düzeltme kaydı. Migration 0010–0011.
 5. **Türkiye verisi:** Türk limanları/terminalleri alias'larıyla, yerel masraf kalemleri, GTİP, TRY/EUR/USD, TR/EN karışık yazışma benchmark'ı.
 6. **Satış demosu:** tamamen sentetik ama gerçekçi veri (5-6 taşıyıcı, TR rotaları, mail/Excel/WhatsApp cevapları), tek komutla kurulum betiği, `docs/demo-script.md` (3 dakikalık akış), ekranda "Demo verisi" etiketi.
@@ -190,3 +191,4 @@ Ara adımlarda yalnızca ilgili testleri çalıştır. Grup sonunda tam backend 
 | --- | --- | --- | --- | --- |
 | 2026-12-10 | Claude Code | customer_role + incoterm × rol kapsamı, vision.md, tenant_type, 2a ve 2b planları; push `1be8d3a` | 770 BE / 212 FE geçti | Bölüm 7 adım 1-3. 6.C'nin 7-11. maddeleri plana işlendi mi kontrol et. |
 | 2026-12-10 | Codex | `60064a6` · P2-B3a/B4/B5. RFQ v6 pickup kapsamı, e-posta ve metin okuma, alıntıları ayıklama, kiracıya göre RFQ eşleştirme ve elle inceleme önerileri tamamlandı. | 1.152 backend + 5 alt test, 230 frontend ve TypeScript geçti. | P2-B6 ile yanıt kaydı ve atama komutlarına geç. Açık pickup sorusu kalmadı. |
+| 2026-12-10 | Codex | `732c8bf` · P2-B6. Gelen yanıtları kaydetme, yinelenen yüklemeleri tanıma, elle atama, yeniden atama ve yok sayma tamamlandı. Sayaçlar eşleşmiş yanıtları kullanıyor. | 1.169 backend + 5 alt test, 230 frontend ve TypeScript geçti. | P2-B7 teklif şeması, tutar ayrıştırıcı ve masraf kalemlerinin eşlenmesi. |
