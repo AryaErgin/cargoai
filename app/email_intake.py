@@ -1,7 +1,11 @@
 """Decode a bounded .eml message without processing attachments."""
+from collections import deque
+from datetime import timezone
 from email import policy
-from email.parser import BytesParser
+from email.parser import BytesHeaderParser, BytesParser
 from html.parser import HTMLParser
+from hashlib import sha256
+import re
 
 MAX_EMAIL_BYTES = 1_000_000
 
@@ -53,3 +57,39 @@ def decode_email(raw: bytes) -> dict:
         raise ValueError("Email text must be at most 20,000 characters.")
     return {"subject": subject, "sender": str(message.get("From", "")), "text": text,
             "attachments_ignored": sum(1 for _ in message.iter_attachments())}
+
+
+_MESSAGE_ID = re.compile(r"<[^<>\s@]+@[^<>\s@]+>")
+
+
+def _single_message_id(headers, name):
+    values = headers.get_all(name, [])
+    if len(values) == 1:
+        value = str(values[0]).strip()
+        if len(value) <= 998 and _MESSAGE_ID.fullmatch(value):
+            return value
+    return None
+
+
+def decode_email_envelope(raw: bytes) -> dict:
+    """Decode a carrier reply. The public mail decoder keeps its original four fields."""
+    decoded = decode_email(raw)
+    headers = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+    senders = headers.get_all("From", [])
+    address = display_name = None
+    if len(senders) == 1 and not senders[0].defects and len(senders[0].addresses) == 1:
+        sender = senders[0].addresses[0]
+        if (sender.username and sender.domain and len(sender.addr_spec) <= 320
+                and all(group.display_name is None for group in senders[0].groups)):
+            address = sender.addr_spec.lower()
+            display_name = sender.display_name[:255] or None
+    dates = headers.get_all("Date", [])
+    date = dates[0].datetime if len(dates) == 1 and not dates[0].defects else None
+    references = deque((match.group() for value in headers.get_all("References", [])
+                        for match in _MESSAGE_ID.finditer(str(value)) if len(match.group()) <= 998), maxlen=50)
+    return {**decoded, "body": decoded["text"].removeprefix(f"Subject: {decoded['subject']}\n\n"),
+            "message_id": _single_message_id(headers, "Message-ID"),
+            "in_reply_to": _single_message_id(headers, "In-Reply-To"), "references": list(references),
+            "from_address": address, "from_display_name": display_name,
+            "date_header": date.astimezone(timezone.utc) if date and date.tzinfo else None,
+            "checksum": sha256(raw).hexdigest()}

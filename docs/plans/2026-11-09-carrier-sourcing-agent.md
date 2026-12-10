@@ -817,13 +817,15 @@ New enums (append to `database/models/enums.py`):
 - `UniqueConstraint("tenant_id", "supplier_id", "id", name="uq_carrier_rfqs_supplier_provenance")`. The
   carrier-quote provenance FK targets it.
 - Legacy rows (`NULL`) use `sourcing/charge_components.legacy_requested_components(template_version,
-  incoterm, customer_role)`:
+  incoterm, customer_role, has_pickup_address=...)`:
 
   | Template | Components |
   | --- | --- |
   | v1 / v2 | `FREIGHT, ORIGIN, DESTINATION` |
   | v3 | `FREIGHT` + by incoterm. EXW: `PICKUP, ORIGIN, DESTINATION`. FCA/FOB: `DESTINATION`. C-terms: `ORIGIN`. Otherwise: `ORIGIN, DESTINATION`. |
   | v4 | `charge_scope(incoterm, customer_role)` |
+  | v5 | v4 plus pickup for SELLER + FCA/FOB with a pickup address. |
+  | v6 | v5 extends address-dependent seller pickup to CFR/CIF/CPT/CIP/DAP/DPU/DDP. |
 
   Validation adds INFO `REQUESTED_SCOPE_DERIVED`.
 
@@ -1412,6 +1414,11 @@ P2-B0 (added 2026-12-10, see 18.21) goes first; P2-B1 and P2-F1 do not depend on
 - A non-UUID tenant raises `ValueError`.
 - Checksum and message_id lookups are tenant-scoped (the same checksum in two tenants gives two rows).
 
+**P2-B3a [B] Seller pickup scope (completed with P2-B4/P2-B5).**
+Template v6 requests pickup and shows the pickup address for SELLER + FCA/FOB/CFR/CIF/CPT/CIP/DAP/DPU/DDP
+when an address is present. BUYER + EXW always requests pickup, and shows the address when supplied.
+Other buyer terms never request pickup. Regression tests cover the rendered draft, its scope snapshot and v5 history.
+
 **P2-B4 [B] Envelope decoding, pasted-text normalization, stripping.**
 *Acceptance:*
 - `tests/test_email_intake.py` is unchanged and green.
@@ -1981,8 +1988,8 @@ Goal: every operator change to extracted values is stored for audit and accuracy
 
 ### 18.21 User decisions (2026-12-10, second round)
 
-1. **SELLER + FCA/FOB pre-carriage:** if the request has a pickup address, the RFQ adds a separate
-   "pre-carriage / pickup" line (and shows the address); otherwise not. Implemented in P2-B0.
+1. **Customer-arranged pre-carriage:** P2-B0 introduced address-dependent SELLER pickup for FCA/FOB.
+   P2-B3a extends it to CFR/CIF/CPT/CIP/DAP/DPU/DDP. BUYER requests pickup only for EXW, even without an address.
 2. **DDP:** carriers quote only the customs clearance service fee; import duties, taxes and government fees
    are marked as excluded. Implemented in P2-B0.
 3. Migration renumbering caused by P2-B0: `0008_pickup_address`, phase-2a reply tables `0009`, phase 2b

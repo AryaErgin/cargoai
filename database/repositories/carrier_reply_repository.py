@@ -4,9 +4,11 @@ Every query is filtered by an explicit tenant UUID (`_scoped`); another tenant's
 There are no update/delete helpers for `sourcing_events`: the audit trail is append-only (also enforced by the
 session guards in `database/session.py`).
 """
-from sqlalchemy import func, select
+from uuid import UUID
 
-from database.models import CarrierQuote, CarrierQuoteLine, CarrierReplyMessage, CarrierRFQ, SourcingEvent
+from sqlalchemy import case, func, select
+
+from database.models import CarrierQuote, CarrierQuoteLine, CarrierReplyMessage, CarrierRFQ, SourcingEvent, SupplierContact
 from database.repositories._scoped import create_owned, require_tenant, scoped_statement
 
 # Lookups by reference code / Message-ID are bounded so a crafted e-mail cannot fan out into huge queries.
@@ -56,8 +58,60 @@ def find_rfqs_by_outbound_message_ids(session, tenant_id, message_ids):
                                 .order_by(CarrierRFQ.reference_code)))
 
 
-# --- Reply messages --------------------------------------------------------------------------------
+class ReplyLookups:
+    """Read-only, single-tenant inputs for the reply matcher and manual suggestions."""
 
+    def __init__(self, session, tenant_id):
+        self.session = session
+        self.tenant_id = require_tenant(tenant_id)
+
+    def by_codes(self, codes):
+        # A bounded mail can contain more codes than fit in one lookup. Check them all for ambiguity.
+        return [rfq for start in range(0, len(codes), MAX_LOOKUP_VALUES)
+                for rfq in find_rfqs_by_reference_codes(self.session, self.tenant_id,
+                                                        codes[start:start + MAX_LOOKUP_VALUES])]
+
+    def by_message_ids(self, ids):
+        return find_rfqs_by_outbound_message_ids(self.session, self.tenant_id, ids)
+
+    def _contacts(self):
+        return select(SupplierContact.id).where(SupplierContact.tenant_id == self.tenant_id)
+
+    def sender_relations(self, supplier_id, address):
+        contacts = self._contacts()
+        own = contacts.where(SupplierContact.supplier_id == supplier_id)
+        exact = SupplierContact.email == address
+        domain = SupplierContact.email.endswith("@" + address.rsplit("@", 1)[1], autoescape=True)
+        other = contacts.where(SupplierContact.supplier_id != supplier_id, exact)
+        return self.session.execute(select(own.where(exact).exists(), own.where(domain).exists(), other.exists())).one()
+
+    def suggestions(self, candidate_ids, address):
+        candidate = CarrierRFQ.id.in_(candidate_ids)
+        query = scoped_statement(CarrierRFQ, self.tenant_id)
+        priority = case((candidate, 0), else_=1)
+        if address:
+            contacts = self._contacts().where(SupplierContact.supplier_id == CarrierRFQ.supplier_id)
+            exact = contacts.where(SupplierContact.email == address).exists()
+            domain = contacts.where(SupplierContact.email.endswith("@" + address.rsplit("@", 1)[1],
+                                                                  autoescape=True)).exists()
+            eligible = CarrierRFQ.status.in_(("APPROVED", "SENT", "REPLIED"))
+            query = query.where(candidate | (eligible & domain))
+            priority = case((candidate, 0), (exact, 1), else_=2)
+        else:
+            query = query.where(candidate)
+        return list(self.session.scalars(query.order_by(priority, CarrierRFQ.sent_at.desc().nulls_last(),
+                                                        CarrierRFQ.reference_code).limit(10)))
+
+
+def suggest_rfqs(session, tenant_id, message_id):
+    message = get_reply_message(session, tenant_id, message_id)
+    if message is None or message.match_status not in ("UNMATCHED", "AMBIGUOUS"):
+        return []
+    candidates = [UUID(value) for value in message.match_evidence.get("candidate_rfq_ids", [])]
+    return ReplyLookups(session, tenant_id).suggestions(candidates, message.from_address)
+
+
+# --- Reply messages --------------------------------------------------------------------------------
 def create_reply_message(session, tenant_id, **values):
     return create_owned(session, CarrierReplyMessage, tenant_id, values)
 

@@ -25,7 +25,7 @@ class StartSourcing(BaseModel):
     incoterm: str | None = Field(default=None, max_length=50)
     customer_id: UUID | None = None
     commodity: str | None = Field(default=None, max_length=255)
-    # Optional shipper pickup address (single line); requests pre-carriage for SELLER + FCA/FOB (v5).
+    # Optional shipper pickup address; shared only when the RFQ requests pre-carriage.
     pickup_address: str | None = Field(default=None, max_length=500)
     gross_weight_kg: Decimal | None = None
     # BUYER/SELLER/UNKNOWN; omitted -> the tenant's default_customer_role (UNKNOWN when unset).

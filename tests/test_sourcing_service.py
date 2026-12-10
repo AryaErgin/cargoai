@@ -71,7 +71,7 @@ def test_reverse_lane_creates_request_and_drafts(sourcing_world):
     assert {rfq.status for rfq in rfqs} == {"DRAFT"}
     assert sorted(rfq.selection_metadata["rank"] for rfq in rfqs) == [1, 2]
     assert all(rfq.response_due_at == FIXED_NOW + timedelta(hours=48) for rfq in rfqs)
-    assert all(rfq.template_version == "rfq_ocean_fcl_en_v5" and rfq.sent_at is None for rfq in rfqs)
+    assert all(rfq.template_version == "rfq_ocean_fcl_en_v6" and rfq.sent_at is None for rfq in rfqs)
     assert {rfq.recipient_email for rfq in rfqs} == {"quotes.anatolia@example.com", "rfq.blueline@example.com"}
     assert len({rfq.outbound_message_id for rfq in rfqs}) == 2
 
@@ -454,7 +454,7 @@ def test_role_is_stored_and_selects_draft_lines(sourcing_world, role, incoterm, 
     assert result["rfq_drafts_created"] == 2
     assert _request_row(world, result).customer_role == role.upper()
     for rfq in rfqs_of(world, result):
-        assert expected_line in rfq.body.splitlines() and rfq.template_version == "rfq_ocean_fcl_en_v5"
+        assert expected_line in rfq.body.splitlines() and rfq.template_version == "rfq_ocean_fcl_en_v6"
         assert "buyer" not in rfq.body.lower() and "seller" not in rfq.body.lower()
     detail = service.get_request_detail(world.session, world.tenant_id, UUID(result["quote_request_id"]), now=FIXED_NOW)
     assert detail["customer_role"] == role.upper()
@@ -586,7 +586,7 @@ def test_pickup_address_stored_drafted_and_in_detail(sourcing_world):
         assert f"Pickup address: {ADDRESS}" in lines
         assert PICKUP_LINE in lines and ORIGIN_LINE in lines
         assert lines.index(PICKUP_LINE) < lines.index(ORIGIN_LINE)
-        assert rfq.template_version == "rfq_ocean_fcl_en_v5"
+        assert rfq.template_version == "rfq_ocean_fcl_en_v6"
     detail = service.get_request_detail(world.session, world.tenant_id, UUID(result["quote_request_id"]), now=FIXED_NOW)
     assert detail["pickup_address"] == ADDRESS
 

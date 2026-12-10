@@ -9,7 +9,7 @@ from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 import re
 
-TEMPLATE_VERSION = "rfq_ocean_fcl_en_v5"
+TEMPLATE_VERSION = "rfq_ocean_fcl_en_v6"
 NOT_SPECIFIED = "Not specified"
 # Optional cargo facts the customer may not know yet; the draft is still created (v2).
 TO_BE_ADVISED = "To be advised"
@@ -82,8 +82,8 @@ def format_gross_weight(total, container_count):
 # the incoterm this decides which legs the customer pays, hence which charges carriers are asked to quote:
 #   BUYER : EXW -> pickup + origin + freight + destination; FCA/FOB -> freight + destination;
 #           C-terms -> destination only (freight paid by the seller); D-terms -> no carrier RFQ needed.
-#   SELLER: EXW -> no carrier RFQ needed; FCA/FOB -> origin only, plus pickup / pre-carriage when the request
-#           has a pickup address (v5); C-terms -> origin + freight; DAP/DPU -> origin + freight + destination
+#   SELLER: EXW -> no carrier RFQ needed. Add pickup when an address is known for the following scopes:
+#           FCA/FOB -> origin; C-terms -> origin + freight; DAP/DPU -> origin + freight + destination
 #           (excl. import duties/taxes); DDP -> origin + freight + destination incl. the customs clearance
 #           service fee only (duties, taxes and government fees excluded, v5).
 #   UNKNOWN role, or no/ambiguous/other incoterm (FAS, DAT, ...) -> conservative default: both sides.
@@ -167,14 +167,15 @@ def charge_scope(incoterm, customer_role=None, *, has_pickup_address=False) -> C
             return _not_required(code, role, BUYER_ARRANGES_CARRIAGE,
                                  "Under EXW the buyer collects the goods and arranges all carriage; "
                                  "no carrier RFQ is needed for the seller.")
+        origin = (PICKUP, ORIGIN) if has_pickup_address else (ORIGIN,)
         if code in ("FCA", "FOB"):
-            return _scope(code, role, (PICKUP, ORIGIN) if has_pickup_address else (ORIGIN,))
+            return _scope(code, role, origin)
         if code in C_TERMS:
-            return _scope(code, role, (FREIGHT, ORIGIN))
+            return _scope(code, role, (FREIGHT, *origin))
         if code in ("DAP", "DPU"):
-            return _scope(code, role, (FREIGHT, ORIGIN, DESTINATION), destination_line=DESTINATION_EXCL_DUTIES_LINE)
+            return _scope(code, role, (FREIGHT, *origin, DESTINATION), destination_line=DESTINATION_EXCL_DUTIES_LINE)
         if code == "DDP":
-            return _scope(code, role, (FREIGHT, ORIGIN, DESTINATION), destination_line=DESTINATION_DDP_LINE)
+            return _scope(code, role, (FREIGHT, *origin, DESTINATION), destination_line=DESTINATION_DDP_LINE)
     # UNKNOWN role, or a term without an explicit rule / none / ambiguous: ask both sides (v2 wording).
     return ChargeScope(code, role, (FREIGHT, ORIGIN, DESTINATION),
                        (*FREIGHT_LINES, *DEFAULT_CHARGE_LINES, *TRAILING_LINES), True)

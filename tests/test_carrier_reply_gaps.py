@@ -436,7 +436,7 @@ def test_postgresql_full_schema_has_unique_index_backed_names():
     ({"incoterm": "FOB", "customer_role": "BUYER", "pickup_address": "Street 1, Mersin"}, ["DESTINATION", "FREIGHT"]),
     ({"incoterm": "EXW", "customer_role": "BUYER", "pickup_address": "Street 1, Mersin"},
      ["DESTINATION", "FREIGHT", "ORIGIN", "PICKUP"]),
-    ({"incoterm": "CIF", "customer_role": "SELLER", "pickup_address": "Street 1, Mersin"}, ["FREIGHT", "ORIGIN"]),
+    ({"incoterm": "CIF", "customer_role": "SELLER", "pickup_address": "Street 1, Mersin"}, ["FREIGHT", "ORIGIN", "PICKUP"]),
     ({"incoterm": "FOB", "customer_role": "UNKNOWN"}, ["DESTINATION", "FREIGHT", "ORIGIN"]),
     ({"incoterm": "DAP", "customer_role": "SELLER"}, None),
 ])
@@ -469,7 +469,7 @@ INCOTERMS = ("EXW", "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP
 @pytest.mark.parametrize("pickup", [False, True])
 def test_current_template_legacy_equals_snapshot(pickup):
     """A NULL snapshot on a current-template RFQ derives exactly what a new draft would store."""
-    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v5"
+    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v6"
     for incoterm in INCOTERMS:
         for role in ROLES:
             assert legacy_requested_components(TEMPLATE_VERSION, incoterm, role, has_pickup_address=pickup) == \
@@ -493,7 +493,7 @@ def test_v4_ignores_pickup_address():
 
 
 def test_legacy_results_are_sorted_known_components():
-    for version in (f"rfq_ocean_fcl_en_v{n}" for n in range(1, 6)):
+    for version in (f"rfq_ocean_fcl_en_v{n}" for n in range(1, 7)):
         for incoterm in INCOTERMS:
             for role in ROLES:
                 result = legacy_requested_components(version, incoterm, role, has_pickup_address=False)

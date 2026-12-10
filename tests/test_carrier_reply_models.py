@@ -369,12 +369,14 @@ def test_redraft_of_legacy_request_without_role_snapshots_default_scope(sourcing
     ("rfq_ocean_fcl_en_v4", "FOB", None, False, ["DESTINATION", "FREIGHT", "ORIGIN"]),
     ("rfq_ocean_fcl_en_v5", "FOB", "SELLER", True, ["ORIGIN", "PICKUP"]),
     ("rfq_ocean_fcl_en_v5", "FOB", "SELLER", False, ["ORIGIN"]),
+    ("rfq_ocean_fcl_en_v5", "CIF", "SELLER", True, ["FREIGHT", "ORIGIN"]),
+    ("rfq_ocean_fcl_en_v5", "DDP", "SELLER", True, ["DESTINATION", "FREIGHT", "ORIGIN"]),
 ])
 def test_legacy_requested_components(version, incoterm, role, pickup, expected):
     assert legacy_requested_components(version, incoterm, role, has_pickup_address=pickup) == expected
 
 
-@pytest.mark.parametrize("version", ["rfq_ocean_fcl_en_v6", "rfq_ocean_fcl_en_v0", "rfq_air_en_v1", "", None])
+@pytest.mark.parametrize("version", ["rfq_ocean_fcl_en_v7", "rfq_ocean_fcl_en_v0", "rfq_air_en_v1", "", None])
 def test_legacy_requested_components_unknown_version_fails_closed(version):
     with pytest.raises(ValueError, match="template version"):
         legacy_requested_components(version, "FOB", "BUYER", has_pickup_address=False)

@@ -43,7 +43,7 @@ def legacy_requested_components(template_version, incoterm, customer_role, *, ha
 
     v1/v2: freight + origin + destination. v3: freight + incoterm-specific charges (customer assumed to arrange
     main carriage). v4: `charge_scope(incoterm, customer_role)` (no pickup-address rule yet). v5: `charge_scope`
-    including the pickup-address rule. Any other template version raises ValueError (fail closed).
+    with address-dependent pickup on FCA/FOB only. v6 extends seller pickup to C- and D-terms.
     """
     match = _TEMPLATE_VERSION.fullmatch(template_version) if isinstance(template_version, str) else None
     if match is None:
@@ -56,6 +56,8 @@ def legacy_requested_components(template_version, incoterm, customer_role, *, ha
     if version == 4:
         return requested_components(incoterm, customer_role, has_pickup_address=False)
     if version == 5:
+        has_pickup_address = has_pickup_address and incoterm_code(incoterm) in ("FCA", "FOB")
+    if version in (5, 6):
         return requested_components(incoterm, customer_role, has_pickup_address=has_pickup_address)
     # Later templates always store the snapshot; never guess their rules.
     raise ValueError("Unknown RFQ template version")

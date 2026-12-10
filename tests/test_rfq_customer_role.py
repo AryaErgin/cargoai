@@ -150,8 +150,8 @@ def test_customer_role_is_never_printed():
         assert "buyer" not in text and "seller" not in text and "role" not in text
 
 
-def test_template_version_is_v5():
-    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v5"
+def test_template_version_is_v6():
+    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v6"
 
 
 # --- No RFQ required --------------------------------------------------------------------------------------
@@ -212,7 +212,7 @@ def test_normalize_customer_role_rejects_other_values(value):
         charge_scope("FOB", value)
 
 
-# --- v5: pickup address (pre-carriage for SELLER + FCA/FOB) ---------------------------------------------
+# --- Pickup address and pre-carriage --------------------------------------------------------------------
 
 ADDRESS = "Organize Sanayi Bolgesi 5. Cadde No 12, 34000 Istanbul"
 
@@ -237,11 +237,13 @@ def test_seller_fca_fob_adds_pickup_only_with_address(incoterm):
 
 @pytest.mark.parametrize("case", CASES, ids=case_id)
 def test_pickup_address_changes_no_other_rule(case):
-    """Only SELLER + FCA/FOB reacts to the address; everything else equals the shared v4 matrix."""
+    """Adding an address changes only the pickup component of eligible seller scopes."""
     scope = charge_scope(case["incoterm"], case["customer_role"], has_pickup_address=True)
     assert scope.rfq_required is case["rfq_required"] and scope.note_code == case["note_code"]
-    if case["customer_role"] == "SELLER" and case["incoterm_code"] in ("FCA", "FOB"):
-        assert sorted(scope.components) == ["ORIGIN", "PICKUP"]
+    if case["customer_role"] == "SELLER" and case["incoterm_code"] in (
+        "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"
+    ):
+        assert sorted(scope.components) == sorted([*case["components"], "PICKUP"])
     else:
         assert sorted(scope.components) == case["components"]
         assert scope == charge_scope(case["incoterm"], case["customer_role"])
@@ -258,9 +260,9 @@ def test_has_pickup_address_is_keyword_only():
     ("BUYER", "EXW", True, [*FREIGHT, PICKUP, ORIGIN, DESTINATION]),
     ("BUYER", "FOB", False, [*FREIGHT, DESTINATION]),
     ("BUYER", "CIF", False, [DESTINATION]),
-    ("SELLER", "CIF", False, [*FREIGHT, ORIGIN]),
-    ("SELLER", "DAP", False, [*FREIGHT, ORIGIN, DESTINATION_EXCL]),
-    ("SELLER", "DDP", False, [*FREIGHT, ORIGIN, DESTINATION_DDP]),
+    *(("SELLER", term, True, [*FREIGHT, PICKUP, ORIGIN]) for term in ("CFR", "CIF", "CPT", "CIP")),
+    *(("SELLER", term, True, [*FREIGHT, PICKUP, ORIGIN, DESTINATION_EXCL]) for term in ("DAP", "DPU")),
+    ("SELLER", "DDP", True, [*FREIGHT, PICKUP, ORIGIN, DESTINATION_DDP]),
     ("UNKNOWN", "EXW", False, [*FREIGHT, BOTH]),
     ("UNKNOWN", "FOB", False, [*FREIGHT, BOTH]),
     ("SELLER", None, False, [*FREIGHT, BOTH]),
