@@ -104,9 +104,9 @@ def _mapping(grid, mapper):
             elif token in _CHARGES:
                 result["charge_columns"].append({"charge_code": _CHARGES[token], "column": col})
         if result["pol_col"] and result["pod_col"] and result["equipment_columns"]:
-            return TariffMapping.model_validate(result)
+            return TariffMapping.model_validate(result), False
     if not mapper or not grid:
-        return None
+        return None, False
     sample = [list(cells.values()) for cells in list(grid.values())[:6]]
     mapped = TariffMapping.model_validate(mapper.map_columns(sample))
     columns = {cell["ref"].rstrip("0123456789") for row in sample for cell in row}
@@ -117,7 +117,26 @@ def _mapping(grid, mapper):
     if mapped.fixed_currency and not any(re.search(r"\b" + mapped.fixed_currency + r"\b", cell["text"])
                                         for row in sample for cell in row):
         raise FileRejected("INVALID_COLUMN_MAPPING")
-    return mapped
+    # Header text is untrusted input to the mapper. Every price column it picks must carry a header, and
+    # an equipment column whose own header names a different container type is rejected, so text hidden
+    # in another cell cannot redirect one container type's price to another.
+    headers = grid[mapped.header_row]
+    for column in (*mapped.equipment_columns, *mapped.charge_columns):
+        if not headers.get(column.column, {}).get("text"):
+            raise FileRejected("INVALID_COLUMN_MAPPING")
+    if any(_names_other_equipment(headers[c.column]["text"], c.equipment) for c in mapped.equipment_columns):
+        raise FileRejected("INVALID_COLUMN_MAPPING")
+    return mapped, True
+
+
+def _names_other_equipment(text, equipment):
+    named = set()
+    if re.search(r"(?<![0-9])20(?![0-9])", text):
+        named.add("20GP")
+    if re.search(r"(?<![0-9])40(?![0-9])", text):
+        token = header_token(text)
+        named.add("40HC" if any(marker in token for marker in ("HC", "HQ", "HIGH")) else "40GP")
+    return bool(named) and named != {equipment}
 
 
 def _issue(code, severity, **params):
@@ -133,10 +152,16 @@ def read_tariff(content, context, *, mapper=None):
     for name, grid in sheets.items():
         if not grid:
             continue
-        mapping = _mapping(grid, mapper)
+        mapping, inferred = _mapping(grid, mapper)
         if not mapping:
             result["issues"].append(_issue("TARIFF_HEADERS_UNRESOLVED", "ACK", sheet=name))
             continue
+        if inferred:
+            # The mapper (LLM) chose the columns: the operator must confirm them before approval.
+            headers = grid[mapping.header_row]
+            result["issues"].append(_issue("TARIFF_MAPPING_INFERRED", "ACK", sheet=name, columns=[
+                {"equipment": c.equipment, "column": c.column, "header": headers[c.column]["text"][:80]}
+                for c in mapping.equipment_columns]))
         result["column_mapping"][name] = mapping.model_dump()
         freight = next((c for c in mapping.equipment_columns if c.equipment == context["equipment_code"]), None)
         for number, cells in grid.items():

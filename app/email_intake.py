@@ -8,6 +8,24 @@ from hashlib import sha256
 import re
 
 MAX_EMAIL_BYTES = 1_000_000
+# Python's structured header parser is superlinear in the header length: a 190 KB Subject or References
+# value takes seconds and a 10 MB one hours. Headers are checked raw before any parsed access.
+MAX_HEADER_CHARS = 16_384
+MAX_TOTAL_HEADER_CHARS = 262_144
+_UNPARSED_HEADERS = {"references"}  # read raw with a regex, never through the structured parser
+
+
+def _parse(raw: bytes):
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    total = 0
+    for part in message.walk():
+        for name, value in part.raw_items():
+            if name.lower() in _UNPARSED_HEADERS:
+                continue
+            total += len(value)
+            if len(value) > MAX_HEADER_CHARS or total > MAX_TOTAL_HEADER_CHARS:
+                raise ValueError("Email has an oversized header.")
+    return message
 
 
 class VisibleText(HTMLParser):
@@ -36,7 +54,7 @@ class VisibleText(HTMLParser):
 def decode_email(raw: bytes) -> dict:
     if not raw or len(raw) > MAX_EMAIL_BYTES:
         raise ValueError("Email must be nonempty and at most 1 MB.")
-    message = BytesParser(policy=policy.default).parsebytes(raw)
+    message = _parse(raw)
     return _decoded(message)
 
 
@@ -83,7 +101,7 @@ def decode_email_envelope(raw: bytes, *, max_bytes=MAX_EMAIL_BYTES, include_atta
     """Decode a carrier reply. The public mail decoder keeps its original four fields."""
     if not raw or len(raw) > max_bytes:
         raise ValueError("Email exceeds the configured size limit or is empty")
-    headers = BytesParser(policy=policy.default).parsebytes(raw)
+    headers = _parse(raw)
     decoded = _decoded(headers, allow_attachment_only=include_attachments)
     attachments = []
     if include_attachments:
@@ -101,8 +119,8 @@ def decode_email_envelope(raw: bytes, *, max_bytes=MAX_EMAIL_BYTES, include_atta
             display_name = sender.display_name[:255] or None
     dates = headers.get_all("Date", [])
     date = dates[0].datetime if len(dates) == 1 and not dates[0].defects else None
-    references = deque((match.group() for value in headers.get_all("References", [])
-                        for match in _MESSAGE_ID.finditer(str(value)) if len(match.group()) <= 998), maxlen=50)
+    references = deque((match.group() for name, value in headers.raw_items() if name.lower() == "references"
+                        for match in _MESSAGE_ID.finditer(value) if len(match.group()) <= 998), maxlen=50)
     return {**decoded, "body": decoded["text"].removeprefix(f"Subject: {decoded['subject']}\n\n"),
             "message_id": _single_message_id(headers, "Message-ID"),
             "in_reply_to": _single_message_id(headers, "In-Reply-To"), "references": list(references),

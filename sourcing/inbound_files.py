@@ -101,7 +101,9 @@ def inspect_file(content: bytes) -> InspectedFile:
             _xlsx(content)
         elif content.startswith(b"%PDF-"):
             kind, mime = "PDF", "application/pdf"
-            document = PDFDocument(PDFParser(BytesIO(content)))
+            from sourcing.pdf_limits import pdf_decode_budget  # imports FileRejected from this module
+            with pdf_decode_budget():
+                document = PDFDocument(PDFParser(BytesIO(content)))
             if document.encryption:
                 raise FileRejected("ENCRYPTED_DOCUMENT")
         elif content.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):

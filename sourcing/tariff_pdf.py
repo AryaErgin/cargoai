@@ -3,13 +3,25 @@ from io import BytesIO
 import re
 
 import pdfplumber
+from pdfplumber.utils.exceptions import PdfminerException
 
 from sourcing.inbound_files import FileRejected
+from sourcing.pdf_limits import pdf_decode_budget
 
 
 def read_pdf(content, extract):
+    try:
+        return _read_pdf(content, extract)
+    except PdfminerException as error:
+        # pdfplumber wraps errors raised inside pdfminer, including the decode-budget rejection.
+        if error.args and isinstance(error.args[0], FileRejected):
+            raise error.args[0] from None
+        raise
+
+
+def _read_pdf(content, extract):
     pages, blocks, sources, issues = [], [], [], []
-    with pdfplumber.open(BytesIO(content)) as pdf:
+    with pdf_decode_budget(), pdfplumber.open(BytesIO(content)) as pdf:
         if len(pdf.pages) > 100:
             raise FileRejected("PDF_PAGE_LIMIT")
         for page in pdf.pages:

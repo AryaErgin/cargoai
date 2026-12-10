@@ -66,7 +66,8 @@ def create_customer_draft(session, tenant_id, quote_request_id, payload, *, chan
     contacts = session.execute(select(SupplierContact.name, SupplierContact.email).where(SupplierContact.tenant_id == tenant_id))
     names = [*suppliers, *(value for contact in contacts for value in contact if value)]
     amounts = {result.buy_total, *(line.amount for line in approved if line.amount is not None),
-               *(line.source_total_amount for line in result.line_items)}
+               *(line.source_total_amount for line in result.line_items),
+               *(line.converted_total for line in result.line_items)}
     free_time = offer.free_time_text if form.confirm_free_time else None
     forbidden = {"names": names, "amounts": amounts}
     # Untrusted strings must pass even where they repeat an otherwise valid sell figure.

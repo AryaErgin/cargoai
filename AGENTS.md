@@ -111,7 +111,7 @@ CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, d
   - 2a ve 2b görev listeleri tamamlandı (18.16, 19.10). Operatör yanıtları inceler, kaynakları açar, fiyatı onaylar, teklifleri karşılaştırır ve seçilen tekliften TR/EN müşteri taslağı oluşturur. Excel, metin katmanlı PDF, sohbet ve onaylı ekran görüntüsü desteklenir. Migration 0010–0011, düzeltme kaydı, hatırlatıcılar ve dosyalar için saklama/silme devrede.
   - Türkiye paketi yedi liman/terminal referansı, GTİP biçim kontrolü, tarihli TCMB dosyasından TRY/EUR/USD ve dört TR/EN örnek içeriyor. Altı sentetik taşıyıcılı satış demosu Windows’ta `./start-sales-demo.ps1` ile açılıyor.
   - Pilot için PostgreSQL satır izolasyonu, kişisel veri içermeyen istek günlükleri, yedekleme ve ayrı veritabanına geri yükleme doğrulandı. Veri haritası ve aydınlatma taslağı `docs/` altında. `/internal/road` Türkiye–Avrupa FTL/LTL taleplerini taşıyıcı taslağına dönüştürüyor.
-- **Sıradaki görev** pilot girişi ve rol denetimleri için kimlik sağlayıcısını, ardından karayolu fiyat hesabı için taşıyıcı tarife temelini netleştirmek. Seçenekler `docs/plans/pilot-access-and-road.md` içinde. Canlı pilot için veri sorumlusunun bilgileri ve gerçek hizmet yapılandırması gerekiyor.
+- **Sıradaki görev:** kullanıcı onayı bekleniyor. Plan `docs/plans/2026-12-10-tender-lot-rfq-and-door-to-door.md`: (a) ihale/lot → hat bazında özel navlun RFQ'ları, (b) kapıdan kapıya teklif birleştirme. Onaydan sonra e-posta + parola ile pilot girişi (6.E). Canlı pilot için veri sorumlusunun bilgileri ve gerçek hizmet yapılandırması gerekiyor.
 
 ---
 
@@ -137,6 +137,12 @@ CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, d
 10. (2b) Görseller LLM'e gönderilmeden önce operatör "kişisel veri yok / kırpıldı" onayını işaretler; işaretlenmezse gönderim engellenir.
 11. (2b) Müşteri teklifinde gösterim tenant ayarıdır; varsayılan **gruplu döküm** (navlun, çıkış, varış, hariç kalemler). Taşıyıcı adı ve alış fiyatı asla görünmez.
 
+**E. Pilot kararları (10 Aralık 2026):**
+1. Pilot girişi **e-posta + parola** ile olacak. Şirket OIDC/SSO sonraya kaldı.
+2. Parsiyel karayolu (LTL) şimdilik **yalnızca taşıyıcıdan teklif toplama**. Kademeli tarife (ağırlık/palet/yükleme metresi) pilot verisine göre sonra.
+3. İhale/lot RFQ'larında **hedef navlun varsayılan olarak taşıyıcıyla paylaşılmaz**. Operatör hat bazında açıkça seçerse paylaşılır ve bu seçim kayıt altına alınır.
+4. Kapıdan kapıya teklifte **gümrük vergisi şimdilik hariç** ("Hariç" satırı). İç nakliye Excel tarifesinin yeni sürümü yüklendiğinde eski sürümle fark gösterilir.
+
 **D. Öncelik sırası:** 2a → 2b → Türkiye verisi → satış demosu → giriş/güvenlik/KVKK → karayolu (TIR). Kontrol kulesi, 5PL, rezervasyon ve Model A **en sona**.
 
 ---
@@ -151,8 +157,8 @@ Ara adımlarda yalnızca ilgili testleri çalıştır. Grup sonunda tam backend 
 4. Güncel görev durumu:
 5. **Türkiye verisi tamamlandı.** Kurulum ve veri kaynakları `docs/turkiye-reference.md` içinde.
 6. **Satış demosu tamamlandı.** `start-sales-demo.ps1` ve üç dakikalık `docs/demo-script.md` hazır.
-7. **Giriş, güvenlik, KVKK:** satır izolasyonu, yedek geri yükleme, redakte günlükler ve veri haritası hazır. Açık iş, şirket OIDC veya e-posta/parola seçimine göre kullanıcı girişi ve rol denetimlerinin bağlanması. Pilot işletme aydınlatma taslağındaki kuruma özel alanları tamamlar.
-8. **Karayolu (TIR):** FTL/LTL TR–Avrupa talebi ve TR/EN taşıyıcı taslağı hazır. Açık iş, kullanıcı seçimine göre ağırlık/palet kademesi veya yükleme metresi tarifesiyle fiyatlama; üçüncü seçenek yalnızca teklif toplamaktır.
+7. **Giriş, güvenlik, KVKK:** satır izolasyonu, yedek geri yükleme, redakte günlükler ve veri haritası hazır. Açık iş, **e-posta + parola** ile kullanıcı girişi ve rol denetimlerinin bağlanması (karar 6.E; OIDC sonra). Pilot işletme aydınlatma taslağındaki kuruma özel alanları tamamlar.
+8. **Karayolu (TIR):** FTL/LTL TR–Avrupa talebi ve TR/EN taşıyıcı taslağı hazır. Karar 6.E: parsiyel şimdilik yalnızca taşıyıcıdan teklif toplama; kademeli tarife pilot verisine göre sonra.
 
 **Onay kuralı:** Yeni bir aşamanın (2b, 5, 6, 7, 8) koduna kullanıcı onayı olmadan başlama; önce kısa Türkçe plan özeti ver.
 
@@ -186,6 +192,15 @@ Ara adımlarda yalnızca ilgili testleri çalıştır. Grup sonunda tam backend 
 - Hedef (13-20 hafta): ölçülmüş zaman tasarrufu olan 2-3 pilot ve ilk ücretli sözleşme.
 - Gerçek şirket/müşteri verisi **izinsiz ve anonimleştirilmeden** sisteme girmez.
 
+**Sektör geri bildirimi (PSA BDP Türkiye, cargo.one kullanıcısı, 10 Aralık 2026):**
+- cargo.one limandan limana güçlü. Navlun, masraflar, sefer ve transit süreleri armatörlerden API/EDI ile geliyor.
+- Boşluklar:
+  - Kapıdan kapıya zayıf. İç nakliye tarifeleri Excel ile geliyor ve yakıt fiyatı değişince elle güncelleniyor.
+  - API'si olmayan armatörlerde masraflar elle ya da ekran görüntüsünden giriliyor.
+  - İhale/lot bazlı özel ve hedef navlun, armatör satışçılarıyla tamamen mail üzerinden pazarlık ediliyor.
+  - cargo.one kullanmayan forwarder'larda her şey WhatsApp ve mail ile yürüyor.
+- **Konum:** büyük forwarder için cargo.one'ın **tamamlayıcısı**, küçük ve orta forwarder için **ana araç**. Limandan limana API fiyatında yarışılmaz; mail, Excel, PDF, ekran görüntüsü ve WhatsApp'ta kalan iş kazanılır. Ayrıntı `docs/vision.md` bölüm 5'te.
+
 ---
 
 ## Devir günlüğü
@@ -197,3 +212,4 @@ Ara adımlarda yalnızca ilgili testleri çalıştır. Grup sonunda tam backend 
 | 2026-12-10 | Codex | `732c8bf` · P2-B6. Gelen yanıtları kaydetme, yinelenen yüklemeleri tanıma, elle atama, yeniden atama ve yok sayma tamamlandı. Sayaçlar eşleşmiş yanıtları kullanıyor. | 1.169 backend + 5 alt test, 230 frontend ve TypeScript geçti. | P2-B7 teklif şeması, tutar ayrıştırıcı ve masraf kalemlerinin eşlenmesi. |
 | 2026-12-10 | Codex | `c16c2ee` · 2a/2b taşıyıcı incelemesi, belge kanalları, karşılaştırma, taslak, hatırlatma ve saklama tamamlandı. | Tam backend 1.354 geçti, 9 hata düzeltildi ve 106 hedefli test geçti; 5 alt test, frontend 249/249, tip ve build geçti. | Türkiye referans verisi ve sentetik satış demosu. Pilot kimlik sağlayıcısı ve karayolu tarife temeli açık. |
 | 2026-12-10 | Codex | `591b93b` · Türkiye verisi, satış demosu, pilot PostgreSQL izolasyonu/kurtarma, KVKK taslakları ve FTL/LTL talep ekranı. | 1.430 backend + 5 alt test, 251 frontend, tip kontrolü ve üretim derlemesi geçti. Gerçek PostgreSQL 18.3 geri yükleme ve izolasyon testleri geçti. Tek sentetik OpenAI testi 659 token ile doğru tutar/kanıt döndürdü. | Pilot giriş sağlayıcısı ve karayolu tarife seçimi bekleniyor. |
+| 2026-12-10 | Claude Code | Bağımsız inceleme (`c16c2ee`, `591b93b`). MUST FIX düzeltildi: PDF açma bombası (`sourcing/pdf_limits.py`, belge başına 64 MB), LLM sütun eşleyicisinin fiyatı başka ekipmana yönlendirmesi (başlık kontrolü + `TARIFF_MAPPING_INFERRED` ACK), büyük e-posta başlıklarıyla saatlerce süren ayrıştırma (16 KB/başlık, 256 KB toplam, References ham okunur). Müşteri taslağı koruyucusuna satır alış tutarı eklendi, `turkiye_reference` CLI kiracılı oturum açıyor. npm audit: next 16.5.1, ws 8.23.2; vitest açıkları yalnızca 3→5 büyük sürümle kapanıyor, bekletildi. Karar 6.E ve sektör geri bildirimi eklendi; plan `docs/plans/2026-12-10-tender-lot-rfq-and-door-to-door.md`. | 1.440 backend + 3 atlanan + 5 alt test; 251 frontend, tip kontrolü ve build geçti. | Kullanıcı onayı ve planın bölüm 4 soruları bekleniyor. Açık SHOULD FIX: pilot RLS FORCE yedek/yönetici rolünü engelliyor, PDF/XLSX başına çok sayıda LLM çağrısı, yeniden çıkarımın koşulları silmesi, serbest süre metninde iletişim bilgisi kontrolü. |

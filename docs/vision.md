@@ -68,7 +68,27 @@ closed, human approval for outbound actions) and ships with tests and a review.
 8. **Maximum safe automation**: progressively remove human approval for steps whose measured error rate
    is acceptable, per tenant and per step, always with audit trails and a kill switch.
 
-## 5. Principles that follow from the vision
+## 5. Market feedback and positioning (2026-12-10)
+
+Source: an operator at PSA BDP Türkiye who uses cargo.one daily.
+
+- **What cargo.one already does well:** port-to-port ocean. Freight, charges, sailings and transit times
+  arrive through carrier API/EDI connections.
+- **Gaps that remain:**
+  - Door-to-door is weak. Inland haulage tariffs arrive as Excel files and are updated by hand whenever
+    the fuel price changes.
+  - For shipping lines without an API, charges are typed in by hand or copied from screenshots.
+  - Tender/lot-based special or target freight is negotiated with carrier sales reps entirely by e-mail.
+  - Forwarders that do not use cargo.one run everything over WhatsApp and e-mail.
+- **Positioning:** for large forwarders CargoAI **complements** cargo.one (door-to-door assembly,
+  non-API carriers, tender negotiation by e-mail, Excel inland tariffs). For small and mid-size
+  forwarders it is the **main tool**. Do not compete on port-to-port API rates; win on everything that
+  still happens in e-mail, Excel, PDF, screenshots and WhatsApp.
+- **Roadmap consequence:** two phases follow: (a) tender/lot → per-lane special-rate RFQs and
+  (b) door-to-door quote assembly with versioned inland haulage tariffs. The plan is
+  `docs/plans/2026-12-10-tender-lot-rfq-and-door-to-door.md`.
+
+## 6. Principles that follow from the vision
 
 - **Model B first, Model A ready**: do not hard-code "the tenant is always a forwarder" deeper than
   needed. New organization-level concepts go on the tenant/organization, not on global constants.

@@ -141,7 +141,7 @@ def main():
     action.add_argument("--tcmb-xml", type=Path)
     args = parser.parse_args()
     try:
-        with session_scope() as session:
+        with session_scope(tenant_id=args.tenant_id) as session:
             if args.ports:
                 result = install_ports(session, args.tenant_id)
             else:
