@@ -1294,7 +1294,7 @@ Everything lives in one helper, `sourcing/status_counts.rfq_counts(rfqs, replied
 | `rfq_drafts` | RFQs not cancelled (unchanged; the UI label becomes "RFQs prepared") |
 | `rfqs_sent` | status in `{SENT, REPLIED, CLOSED}`. An RFQ cancelled after sending is no longer counted (its `sent_at` stays for audit). A reply proves dispatch, so `REPLIED` counts even without `sent_at` |
 | `rfqs_cancelled` | status `CANCELLED` (new key on the customer-safe status) |
-| `replies_received` | distinct RFQs with at least one `MATCHED` (not ignored) reply message. Until P2-B6 lands: RFQs in `REPLIED` |
+| `replies_received` | distinct RFQs with at least one `MATCHED` reply message for this tenant and request |
 | `rfqs_overdue` | unchanged |
 
 - `get_sourcing_status` uses the helper.
@@ -1436,6 +1436,9 @@ Other buyer terms never request pickup. Regression tests cover the rendered draf
 - each sender-check code; suggestion order is deterministic.
 
 **P2-B6 [B] Ingest, assign, reassign and ignore commands (`sourcing/replies.py`).**
+Implemented via `ingest_eml`, `ingest_pasted`, `list_reply_queue`, `assign_reply`, `reassign_reply` and
+`ignore_reply`. The commands use the caller's database transaction. Request status counts matched replies
+once per RFQ. Internal HTTP and CLI entry points are scheduled in their respective later tasks.
 *Acceptance:*
 - An EML fixture creates one SourceDocument, one message and one quote (`PENDING_EXTRACTION`), and the
   RFQ becomes `REPLIED`.

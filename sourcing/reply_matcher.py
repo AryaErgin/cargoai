@@ -40,7 +40,7 @@ def match_warnings(rfq, from_address, received_at, lookups):
 
 
 def match_reply(envelope, lookups) -> MatchResult:
-    """Use the full decoded body, including quoted history. received_at is the local receipt time."""
+    """Use the full decoded body, including quoted history, and the receipt time chosen at ingest."""
     text = (envelope.get("subject") or "") + "\n" + envelope["body"]
     codes = sorted({code.upper() for code in _REFERENCE.findall(text)})
     ids = set(envelope["references"])

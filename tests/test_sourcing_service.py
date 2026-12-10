@@ -12,6 +12,7 @@ from sourcing import service
 from sourcing.exceptions import (AmbiguousRate, InvalidSourcingRequest, InvalidTransition, RateAvailable,
                                  ReferenceCodeRequired, SendingDisabled, SourcingNotFound)
 from sourcing.outbound import DraftOnlySender
+from sourcing.replies import ingest_pasted
 
 pytestmark = pytest.mark.usefixtures("no_network")
 
@@ -354,10 +355,12 @@ def test_replied_counts_as_sent_and_reply(drafted):
     world, result, (first, second) = drafted
     service.approve_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW)
     service.mark_rfq_sent(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=5))
-    first.status = "REPLIED"  # no code path sets REPLIED yet (P2-B6)
-    second.status = "REPLIED"  # REPLIED without sent_at still counts as sent
+    service.approve_rfq(world.session, world.tenant_id, second.id, now=FIXED_NOW)
+    for rfq, body in [(first, "First offer"), (first, "Revised offer"), (second, "Second carrier's offer")]:
+        ingest_pasted(world.session, world.tenant_id, body, subject=rfq.reference_code,
+                      from_address=rfq.recipient_email, now=FIXED_NOW + timedelta(hours=1))
+    assert first.status == second.status == "REPLIED"
     assert second.sent_at is None
-    world.session.flush()
     assert assert_views_agree(world, result) == {"rfq_drafts": 2, "rfqs_sent": 2, "rfqs_cancelled": 0,
                                                  "replies_received": 2}
 
@@ -386,6 +389,10 @@ def test_derived_counts_are_tenant_scoped(drafted):
     theirs = service.start_sourcing(world.session, other, world.request(), now=FIXED_NOW)
     for rfq in rfqs_of(world, theirs):
         service.cancel_rfq(world.session, other, rfq.id, now=FIXED_NOW)
+        ingest_pasted(world.session, other, "Late carrier offer", subject=rfq.reference_code,
+                      from_address=rfq.recipient_email, now=FIXED_NOW)
+    foreign_status = service.get_sourcing_status(world.session, other, UUID(theirs["quote_request_id"]), now=FIXED_NOW)
+    assert foreign_status["replies_received"] == 1
     assert assert_views_agree(world, result) == {"rfq_drafts": 2, "rfqs_sent": 0, "rfqs_cancelled": 0,
                                                  "replies_received": 0}
     assert [row["quote_request_id"] for row in service.list_requests(world.session, world.tenant_id, now=FIXED_NOW)] \

@@ -12,6 +12,7 @@ from conftest import FIXED_NOW
 from database.models import CarrierRFQ, RateCharge, SupplierContact
 from database.repositories.customer_repository import create_customer
 from sourcing import service
+from sourcing.replies import ingest_pasted
 
 pytestmark = pytest.mark.usefixtures("no_network")
 START_KEYS = {"quote_request_id", "sourcing_status", "rfq_drafts_created", "already_existed", "nothing_sent"}
@@ -289,7 +290,9 @@ def test_status_reports_cancel_after_sent_with_allowlisted_keys(sourcing_world, 
     service.approve_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW)
     service.mark_rfq_sent(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=5))
     service.cancel_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=10))
-    second.status = "REPLIED"
+    service.approve_rfq(world.session, world.tenant_id, second.id, now=FIXED_NOW)
+    ingest_pasted(world.session, world.tenant_id, "Carrier offer", subject=second.reference_code,
+                  from_address=second.recipient_email, now=FIXED_NOW + timedelta(minutes=10))
     world.session.commit()
     response = client.get(f"/sourcing/requests/{request_id}")
     assert response.status_code == 200 and set(response.json()) == STATUS_KEYS

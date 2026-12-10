@@ -43,7 +43,7 @@ def create_carrier_rfq(session, tenant_id, **values):
 
 def get_carrier_rfq(session, tenant_id, rfq_id, *, for_update=False):
     query = scoped_statement(CarrierRFQ, tenant_id).where(CarrierRFQ.id == rfq_id)
-    return session.scalar(query.with_for_update() if for_update else query)
+    return session.scalar(query.with_for_update().execution_options(populate_existing=True) if for_update else query)
 
 
 def get_rfq_by_reference_code(session, tenant_id, reference_code):

@@ -4,14 +4,16 @@ from datetime import timezone
 from functools import wraps
 from hashlib import sha256
 import json
+import sqlite3
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from database.base import utcnow
 from database.models import EquipmentType, Location, Supplier, Tenant
+from database.repositories.carrier_reply_repository import matched_rfq_ids
 from database.repositories.sourcing_repository import (create_carrier_rfq, create_quote_request, drafted_supplier_ids,
     find_open_quote_request, get_carrier_rfq, get_quote_request, list_carrier_rfqs, list_sourcing_requests)
 from pricing.exceptions import InvalidPricingRequest, PricingError
@@ -43,7 +45,8 @@ def command(function):
             if connection.dialect.name == "sqlite" and not connection.connection.driver_connection.in_transaction:
                 connection.exec_driver_sql("BEGIN")
             with session.begin_nested():
-                tenant = session.scalar(select(Tenant).where(Tenant.id == tenant_id).with_for_update())
+                tenant = session.scalar(select(Tenant).where(Tenant.id == tenant_id).with_for_update()
+                                        .execution_options(populate_existing=True))
                 if tenant is None or not tenant.is_active:
                     raise SourcingNotFound("Tenant is unknown or inactive")
                 return function(session, tenant_id, *args, **kwargs)
@@ -52,6 +55,12 @@ def command(function):
                 "errors": error.errors(include_context=False, include_input=False, include_url=False)}) from None
         except IntegrityError:
             raise SourcingConflict("Concurrent/conflicting sourcing write; reload and retry") from None
+        except OperationalError as error:
+            # SQLite cannot upgrade competing read transactions to writers. Retry in a fresh transaction.
+            code = getattr(error.orig, "sqlite_errorcode", 0)
+            if code and (code & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise SourcingConflict("Concurrent sourcing write; reload and retry") from None
+            raise
     return run
 
 
@@ -308,7 +317,7 @@ def get_sourcing_status(session, tenant_id, quote_request_id, *, now=None):
     row = _sourcing_request(session, tenant_id, quote_request_id)
     rfqs = list_carrier_rfqs(session, tenant_id, quote_request_id=row.id)
     return {"quote_request_id": str(row.id), "sourcing_status": row.sourcing_status,
-            **rfq_counts(rfqs),
+            **rfq_counts(rfqs, matched_rfq_ids(session, tenant_id, [row.id])),
             "rate_available": _rate_available(session, tenant_id, row),
             "rfqs_overdue": count_overdue(rfqs, _now(now))}
 
@@ -330,7 +339,7 @@ def rfq_detail(session, tenant_id, rfq, *, now=None):
             "selection_metadata": rfq.selection_metadata}
 
 
-def _request_summary(session, tenant_id, row, now):
+def _request_summary(session, tenant_id, row, now, replied_rfq_ids):
     origin = session.get(Location, row.origin_location_id)
     destination = session.get(Location, row.destination_location_id)
     equipment = session.get(EquipmentType, row.equipment_type_id)
@@ -342,7 +351,7 @@ def _request_summary(session, tenant_id, row, now):
             "created_at": _iso(row.created_at), "origin": origin.name if origin else None,
             "destination": destination.name if destination else None,
             "equipment": equipment.canonical_code if equipment else None, "container_count": row.container_count,
-            "effective_date": _iso(row.effective_date), "rfq_counts": counts, **rfq_counts(rfqs),
+            "effective_date": _iso(row.effective_date), "rfq_counts": counts, **rfq_counts(rfqs, replied_rfq_ids),
             "rfqs_overdue": count_overdue(rfqs, now)}
 
 
@@ -353,14 +362,16 @@ def list_requests(session, tenant_id, *, status=None, limit=50, offset=0, now=No
         rows = list_sourcing_requests(session, tenant_id, status=status, limit=limit, offset=offset)
     except ValueError as error:
         raise InvalidSourcingRequest(str(error)) from None
-    return [_request_summary(session, tenant_id, row, now) for row in rows]
+    replied = matched_rfq_ids(session, tenant_id, [row.id for row in rows])
+    return [_request_summary(session, tenant_id, row, now, replied) for row in rows]
 
 
 @command
 def get_request_detail(session, tenant_id, quote_request_id, *, now=None):
     now = _now(now)
     row = _sourcing_request(session, tenant_id, quote_request_id)
-    return {**_request_summary(session, tenant_id, row, now), "customer_id": str(row.customer_id) if row.customer_id else None,
+    replied = matched_rfq_ids(session, tenant_id, [row.id])
+    return {**_request_summary(session, tenant_id, row, now, replied), "customer_id": str(row.customer_id) if row.customer_id else None,
             "requested_currency": row.requested_currency, "incoterm": row.incoterm,
             "customer_role": row.customer_role, "commodity": row.commodity, "pickup_address": row.pickup_address,
             "gross_weight_kg": format(row.gross_weight_kg, "f") if row.gross_weight_kg is not None else None,

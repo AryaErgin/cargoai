@@ -2,20 +2,16 @@
 
 Counts describe the CURRENT state: an RFQ cancelled after sending is no longer "sent" (its sent_at stays
 for audit) and is counted in `rfqs_cancelled` instead. A REPLIED RFQ counts as sent (a reply proves
-dispatch). Pure function: no I/O.
-
-P2-B6 (reply ingestion) changes the signature to rfq_counts(rfqs, replied_rfq_ids) per plan 18.13 and
-counts replies_received from matched reply messages instead of the REPLIED status.
+dispatch). A reply is counted once per RFQ having at least one matched message. Pure function: no I/O.
 """
 SENT_STATUSES = frozenset({"SENT", "REPLIED", "CLOSED"})
 
 
-def rfq_counts(rfqs):
-    statuses = [rfq.status for rfq in rfqs]
+def rfq_counts(rfqs, replied_rfq_ids):
+    rows = list(rfqs)
     return {
-        "rfq_drafts": sum(1 for status in statuses if status != "CANCELLED"),
-        "rfqs_sent": sum(1 for status in statuses if status in SENT_STATUSES),
-        "rfqs_cancelled": sum(1 for status in statuses if status == "CANCELLED"),
-        # Until reply ingestion (P2-B6) lands, a reply is recorded by the REPLIED status.
-        "replies_received": sum(1 for status in statuses if status == "REPLIED"),
+        "rfq_drafts": sum(1 for rfq in rows if rfq.status != "CANCELLED"),
+        "rfqs_sent": sum(1 for rfq in rows if rfq.status in SENT_STATUSES),
+        "rfqs_cancelled": sum(1 for rfq in rows if rfq.status == "CANCELLED"),
+        "replies_received": len({rfq.id for rfq in rows}.intersection(replied_rfq_ids)),
     }

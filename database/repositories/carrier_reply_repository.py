@@ -8,7 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import case, func, select
 
-from database.models import CarrierQuote, CarrierQuoteLine, CarrierReplyMessage, CarrierRFQ, SourcingEvent, SupplierContact
+from database.models import CarrierQuote, CarrierQuoteLine, CarrierReplyMessage, CarrierRFQ, SourceDocument, SourcingEvent, SupplierContact
 from database.repositories._scoped import create_owned, require_tenant, scoped_statement
 
 # Lookups by reference code / Message-ID are bounded so a crafted e-mail cannot fan out into huge queries.
@@ -32,7 +32,7 @@ def _values(values):
 
 def _get(session, model, tenant_id, row_id, for_update):
     query = scoped_statement(model, tenant_id).where(model.id == row_id)
-    return session.scalar(query.with_for_update() if for_update else query)
+    return session.scalar(query.with_for_update().execution_options(populate_existing=True) if for_update else query)
 
 
 # --- RFQ lookups used by reply matching ----------------------------------------------------------
@@ -43,7 +43,8 @@ def find_rfqs_by_reference_codes(session, tenant_id, reference_codes):
     codes = _values(reference_codes)
     if not codes:
         return []
-    return list(session.scalars(scoped_statement(CarrierRFQ, tenant_id).where(CarrierRFQ.reference_code.in_(codes))
+    return list(session.scalars(scoped_statement(CarrierRFQ, tenant_id).execution_options(populate_existing=True)
+                                .where(CarrierRFQ.reference_code.in_(codes))
                                 .order_by(CarrierRFQ.reference_code)))
 
 
@@ -53,7 +54,7 @@ def find_rfqs_by_outbound_message_ids(session, tenant_id, message_ids):
     ids = _values(message_ids)
     if not ids:
         return []
-    return list(session.scalars(scoped_statement(CarrierRFQ, tenant_id)
+    return list(session.scalars(scoped_statement(CarrierRFQ, tenant_id).execution_options(populate_existing=True)
                                 .where(CarrierRFQ.outbound_message_id.in_(ids))
                                 .order_by(CarrierRFQ.reference_code)))
 
@@ -112,6 +113,16 @@ def suggest_rfqs(session, tenant_id, message_id):
 
 
 # --- Reply messages --------------------------------------------------------------------------------
+
+def create_reply_document(session, tenant_id, *, checksum, received_at, original_filename):
+    return create_owned(session, SourceDocument, tenant_id, {"source_type": "EMAIL", "checksum": checksum,
+                        "received_at": received_at, "original_filename": original_filename})
+
+
+def get_reply_document(session, tenant_id, document_id):
+    return _get(session, SourceDocument, tenant_id, document_id, for_update=True)
+
+
 def create_reply_message(session, tenant_id, **values):
     return create_owned(session, CarrierReplyMessage, tenant_id, values)
 
@@ -157,6 +168,18 @@ def count_reply_messages(session, tenant_id, *, match_statuses=None, carrier_rfq
     return session.scalar(query)
 
 
+def matched_rfq_ids(session, tenant_id, quote_request_ids):
+    """Distinct RFQs with matched replies for the requested page of this tenant's requests."""
+    require_tenant(tenant_id)
+    if not quote_request_ids:
+        return set()
+    query = (select(CarrierReplyMessage.carrier_rfq_id).distinct()
+             .join(CarrierRFQ, CarrierRFQ.id == CarrierReplyMessage.carrier_rfq_id)
+             .where(CarrierReplyMessage.tenant_id == tenant_id, CarrierRFQ.tenant_id == tenant_id,
+                    CarrierReplyMessage.match_status == "MATCHED", CarrierRFQ.quote_request_id.in_(quote_request_ids)))
+    return set(session.scalars(query))
+
+
 # --- Carrier quotes --------------------------------------------------------------------------------
 
 def create_carrier_quote(session, tenant_id, **values):
@@ -169,7 +192,7 @@ def get_carrier_quote(session, tenant_id, quote_id, *, for_update=False):
 
 def get_carrier_quote_by_reply_message(session, tenant_id, reply_message_id, *, for_update=False):
     query = scoped_statement(CarrierQuote, tenant_id).where(CarrierQuote.reply_message_id == reply_message_id)
-    return session.scalar(query.with_for_update() if for_update else query)
+    return session.scalar(query.with_for_update().execution_options(populate_existing=True) if for_update else query)
 
 
 def list_carrier_quotes(session, tenant_id, *, statuses=None, carrier_rfq_id=None, limit=50, offset=0):
