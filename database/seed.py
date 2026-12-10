@@ -30,12 +30,28 @@ CHARGES = {
     "OCEAN_FREIGHT": "FREIGHT", "ORIGIN_THC": "ORIGIN", "DESTINATION_THC": "DESTINATION",
     "DOCUMENTATION": "DOCUMENTATION", "DELIVERY_ORDER": "DOCUMENTATION", "ISPS": "SECURITY",
     "ENS": "SECURITY", "BAF": "SURCHARGE", "GRI": "SURCHARGE", "INLAND_HAULAGE": "INLAND",
+    # Lets EXW-scope carrier replies map the origin export clearance fee (phase 2a).
+    "EXPORT_CUSTOMS_CLEARANCE": "CUSTOMS",
 }
+
+
+def seed_charge_types(session):
+    """Global charge types; idempotent, so databases seeded before a type was added receive it on re-seed."""
+    charge_types = {}
+    for code, category in CHARGES.items():
+        row = session.scalar(select(ChargeType).where(ChargeType.canonical_code == code))
+        if row is None:
+            row = ChargeType(canonical_code=code, display_name=code.replace("_", " ").title(), category=category)
+            session.add(row)
+            session.flush()
+        charge_types[code] = row
+    return charge_types
 
 
 def seed_demo(session):
     existing = session.scalar(select(Tenant).where(Tenant.slug == "demo-forwarder"))
     if existing is not None:
+        seed_charge_types(session)
         seed_demo_fx(session, existing.id)
         sourcing = seed_demo_sourcing(session, existing.id)
         return {"tenant_id": str(existing.id), "created": False, "demo_only": True, "sourcing": sourcing}
@@ -51,14 +67,7 @@ def seed_demo(session):
     for alias in ("40HQ", "40'HC", "40 HIGH CUBE"):
         if session.scalar(select(EquipmentAlias).where(EquipmentAlias.tenant_id.is_(None), EquipmentAlias.alias == alias)) is None:
             session.add(EquipmentAlias(equipment_type_id=equipment["40HC"].id, alias=alias))
-    charge_types = {}
-    for code, category in CHARGES.items():
-        row = session.scalar(select(ChargeType).where(ChargeType.canonical_code == code))
-        if row is None:
-            row = ChargeType(canonical_code=code, display_name=code.replace("_", " ").title(), category=category)
-            session.add(row)
-            session.flush()
-        charge_types[code] = row
+    charge_types = seed_charge_types(session)
     locations = {}
     for name, locode, country in (("Shanghai", "CNSHA", "CN"), ("Ningbo", "CNNGB", "CN"),
                                  ("Ambarli", "TRAMR", "TR"), ("Mersin", "TRMER", "TR")):
@@ -95,7 +104,7 @@ def seed_demo(session):
     seed_demo_fx(session, tenant.id)
     sourcing = seed_demo_sourcing(session, tenant.id)
     return {"tenant_id": str(tenant.id), "created": True, "demo_only": True,
-            "locations": 4, "equipment_types": 8, "charge_types": 10, "rates": 1, "rate_charges": 3, "exchange_rates": 2,
+            "locations": 4, "equipment_types": 8, "charge_types": len(CHARGES), "rates": 1, "rate_charges": 3, "exchange_rates": 2,
             "sourcing": sourcing}
 
 

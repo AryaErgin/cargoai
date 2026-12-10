@@ -18,6 +18,7 @@ from pricing.exceptions import InvalidPricingRequest, PricingError
 from pricing.models import PricingRequest
 from pricing.pricing_engine import price_quote
 from sourcing.carrier_selector import select_carriers
+from sourcing.charge_components import requested_components
 from sourcing.deadlines import count_overdue, is_overdue, response_due_at
 from sourcing.exceptions import (AmbiguousRate, InvalidSourcingRequest, InvalidTransition, RateAvailable,
                                  ReferenceCodeRequired, RFQNotRequired, SourcingConflict, SourcingError,
@@ -119,6 +120,9 @@ def _draft_rfqs(session, tenant_id, quote_request, now):
     destination = session.get(Location, quote_request.destination_location_id)
     equipment = session.get(EquipmentType, quote_request.equipment_type_id)
     due = response_due_at(now)
+    # Snapshot of the requested charge scope; reply validation compares extracted lines against it.
+    scope = requested_components(quote_request.incoterm, quote_request.customer_role,
+                                 has_pickup_address=quote_request.pickup_address is not None)
     taken = set()
     for candidate in candidates:
         code = new_reference_code(session, tenant_id, taken=taken)
@@ -137,7 +141,7 @@ def _draft_rfqs(session, tenant_id, quote_request, now):
             supplier_contact_id=candidate.contact.id, recipient_email=candidate.contact.email, reference_code=code,
             outbound_message_id=new_outbound_message_id(), subject=subject, body=body,
             template_version=TEMPLATE_VERSION, status="DRAFT", response_due_at=due,
-            selection_metadata=candidate.metadata)
+            selection_metadata=candidate.metadata, requested_components=list(scope))
     return len(candidates)
 
 

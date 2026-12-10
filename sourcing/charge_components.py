@@ -1,0 +1,61 @@
+"""Requested charge components of an RFQ (deterministic, no LLM).
+
+New RFQ drafts snapshot `charge_scope(...).components` into `carrier_rfqs.requested_components`. RFQs drafted
+before that snapshot existed (NULL) get their scope derived here from the template version that produced the
+e-mail the carrier actually saw (plan 18.4.1); validation then reports INFO `REQUESTED_SCOPE_DERIVED`.
+"""
+import re
+
+from sourcing.rfq_template import C_TERMS, DESTINATION, FREIGHT, ORIGIN, PICKUP, charge_scope, incoterm_code
+
+COMPONENTS = (PICKUP, ORIGIN, FREIGHT, DESTINATION)
+# Exact match only: trailing newlines, leading zeros or other prefixes fail closed.
+_TEMPLATE_VERSION = re.compile(r"rfq_ocean_fcl_en_v([1-9][0-9]*)")
+
+
+def normalize_components(components) -> list[str]:
+    """Sorted, de-duplicated list of known components (the stored JSON form). Unknown names are rejected."""
+    values = set(components)
+    unknown = values - set(COMPONENTS)
+    if unknown:
+        raise ValueError(f"Unknown charge components: {', '.join(sorted(unknown))}")
+    return sorted(values)
+
+
+def requested_components(incoterm, customer_role, *, has_pickup_address) -> list[str]:
+    """Snapshot stored on new RFQ drafts: the charge scope the RFQ e-mail requests."""
+    return normalize_components(charge_scope(incoterm, customer_role, has_pickup_address=has_pickup_address).components)
+
+
+def _v3_components(incoterm):
+    code = incoterm_code(incoterm)
+    if code == "EXW":
+        return (FREIGHT, PICKUP, ORIGIN, DESTINATION)
+    if code in ("FCA", "FOB"):
+        return (FREIGHT, DESTINATION)
+    if code in C_TERMS:
+        return (FREIGHT, ORIGIN)
+    return (FREIGHT, ORIGIN, DESTINATION)
+
+
+def legacy_requested_components(template_version, incoterm, customer_role, *, has_pickup_address) -> list[str]:
+    """Requested scope of an RFQ without a stored snapshot, by template version.
+
+    v1/v2: freight + origin + destination. v3: freight + incoterm-specific charges (customer assumed to arrange
+    main carriage). v4: `charge_scope(incoterm, customer_role)` (no pickup-address rule yet). v5: `charge_scope`
+    including the pickup-address rule. Any other template version raises ValueError (fail closed).
+    """
+    match = _TEMPLATE_VERSION.fullmatch(template_version) if isinstance(template_version, str) else None
+    if match is None:
+        raise ValueError("Unknown RFQ template version")
+    version = int(match.group(1))
+    if version in (1, 2):
+        return normalize_components((FREIGHT, ORIGIN, DESTINATION))
+    if version == 3:
+        return normalize_components(_v3_components(incoterm))
+    if version == 4:
+        return requested_components(incoterm, customer_role, has_pickup_address=False)
+    if version == 5:
+        return requested_components(incoterm, customer_role, has_pickup_address=has_pickup_address)
+    # Later templates always store the snapshot; never guess their rules.
+    raise ValueError("Unknown RFQ template version")

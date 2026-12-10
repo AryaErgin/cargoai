@@ -54,8 +54,12 @@ def session_scope(engine=None):
 
 @event.listens_for(Session, "before_flush")
 def preserve_rate_history(session, flush_context, instances):
-    from database.models import RateSheet, Rate, RateCharge, ExchangeRate, RateEvent
+    from database.models import RateSheet, Rate, RateCharge, ExchangeRate, RateEvent, SourcingEvent
     historical_types = (RateSheet, Rate, RateCharge, ExchangeRate, RateEvent)
+    for row in [*session.deleted, *session.dirty]:
+        if isinstance(row, SourcingEvent) and (row in session.deleted
+                                               or session.is_modified(row, include_collections=False)):
+            raise ValueError("Sourcing audit is append-only; record a new event instead")
     for row in session.new:
         if isinstance(row, Rate):
             if row.status is None:
@@ -80,3 +84,5 @@ def reject_historical_bulk_changes(state):
         table = getattr(state.statement, "table", None)
         if table is not None and table.name in {"rates", "rate_sheets", "rate_charges", "exchange_rates", "rate_events"}:
             raise ValueError("Rate history is append-only; create a new version instead")
+        if table is not None and table.name == "sourcing_events":
+            raise ValueError("Sourcing audit is append-only; record a new event instead")

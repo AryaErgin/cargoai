@@ -739,7 +739,7 @@ Out of scope (phase 2):
 
 | Area | Finding | Consequence |
 | --- | --- | --- |
-| Migrations | Chain `0005_sourcing` <- `0006_rfq_sender` <- `0007_customer_role` (tenants.tenant_type, tenants.default_customer_role, quote_requests.customer_role). | `0009_carrier_replies.py`, `revision = "0008_replies"`, `down_revision = "0007_customer_role"`. |
+| Migrations | Chain `0005_sourcing` <- `0006_rfq_sender` <- `0007_customer_role` (tenants.tenant_type, tenants.default_customer_role, quote_requests.customer_role). | `0009_carrier_replies.py`, `revision = "0009_replies"`, `down_revision = "0008_pickup_address"` (see 18.21). |
 | Charge scope | `sourcing/rfq_template.charge_scope(incoterm, customer_role) -> ChargeScope(components, lines, rfq_required, ...)`. Components are a subset of `PICKUP/ORIGIN/FREIGHT/DESTINATION`. Template is `rfq_ocean_fcl_en_v4`. A scope can lack `FREIGHT` (BUYER + C-term gives DESTINATION only; SELLER + FCA/FOB gives ORIGIN only). | The RFQ must snapshot the requested components. Validation compares extracted lines against that snapshot. Scopes without freight need a decision (P2-Q1). |
 | RFQ storage | `carrier_rfqs` has no requested-scope column. Legacy rows exist from v1-v4 templates. | Add `requested_components`. Derive it deterministically for legacy rows (18.4.1). |
 | Status bug | `get_sourcing_status` counts `rfqs_sent` as `sent_at is not None`, so an RFQ cancelled after sending still counts as sent. `replies_received` counts only status `REPLIED`. | Fix in task P2-B1 (semantics in 18.13). |
@@ -1913,15 +1913,15 @@ Goal: every operator change to extracted values is stored for audit and accuracy
 `tests/test_llm_isolation.py`: add `app.tariff_column_mapper`, `app.image_transcriber` to `FORBIDDEN_MODULES`.
 
 ### 19.9 Migrations
-- `0009_inbound_documents.py` (`revision="0009_documents"`, `down_revision="0008_replies"`): enum values
+- `0010_inbound_documents.py` (`revision="0010_documents"`, `down_revision="0009_replies"`): enum values
   (19.2), `carrier_reply_documents`, `quote_line_sources`, `carrier_quotes` CHECK rewrite (SQLite batch).
   Downgrade raises if any document, `MESSAGING` quote or `CHAT_TEXT/IMAGE_UPLOAD` message exists.
-- `0010_offer_selection.py` (`"0010_selection"`): `quote_requests.selected_carrier_quote_id` (composite
+- `0011_offer_selection.py` (`"0011_selection"`): `quote_requests.selected_carrier_quote_id` (composite
   tenant FK) + `selected_at`, `customer_quotation_drafts`, `extraction_corrections`,
   `carrier_rfqs.followup_count/last_followup_at`. Downgrade raises if drafts or corrections exist.
 
 ### 19.10 Tasks (ordered; one developer pass each)
-- **P2b-B1** Migration 0009, enums, models, repository methods. *Acc:* up/down/up on temp SQLite; CHECK
+- **P2b-B1** Migration 0010, enums, models, repository methods. *Acc:* up/down/up on temp SQLite; CHECK
   rejects MESSAGING quote without message; downgrade guard; table set test updated.
 - **P2b-B2** `inbound_files.py` limits and sniffing. *Acc:* table tests: renamed `.xlsm`, zip bomb,
   encrypted PDF, fake PNG, oversize, EXIF stripped after re-encode.
@@ -1938,7 +1938,7 @@ Goal: every operator change to extracted values is stored for audit and accuracy
 - **P2b-B8** Image upload + transcriber adapter + orchestration. *Acc:* fake transcriber -> fake
   extractor -> `NEEDS_REVIEW` with `SOURCE_IS_IMAGE_VERIFY_AGAINST_IMAGE`; LLM calls outside transactions.
 - **P2b-B9** Provenance locator + source routes + content route. *Acc:* 19.3 tests.
-- **P2b-B10** Migration 0010 + comparison + select-offer. *Acc:* 19.4 tests.
+- **P2b-B10** Migration 0011 + comparison + select-offer. *Acc:* 19.4 tests.
 - **P2b-B11** `pinned_rate_id` in pricing. *Acc:* existing pricing tests unchanged; pinned foreign-lane
   rate gives `NO_RATE_FOUND`; foreign-tenant rate id ignored.
 - **P2b-B12** Customer draft template, service, leak scan, routes. *Acc:* 19.5 tests.

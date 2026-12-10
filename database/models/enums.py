@@ -26,3 +26,15 @@ RFQ_STATUS = enumeration("rfq_status", "DRAFT", "APPROVED", "SENT", "REPLIED", "
 TENANT_TYPE = enumeration("tenant_type", "FORWARDER", "SHIPPER", "CARRIER")
 # The customer's (shipper's) role in the trade; with the incoterm it selects the charges requested from carriers.
 CUSTOMER_ROLE = enumeration("customer_role", "BUYER", "SELLER", "UNKNOWN")
+# Carrier replies (phase 2a, migration 0009).
+INBOUND_CHANNEL = enumeration("inbound_channel", "EML_UPLOAD", "PASTED_TEXT")
+REPLY_MATCH_STATUS = enumeration("reply_match_status", "MATCHED", "UNMATCHED", "AMBIGUOUS", "IGNORED")
+MATCH_METHOD = enumeration("match_method", "REFERENCE_CODE", "IN_REPLY_TO", "MANUAL")
+# PORTAL/API are reserved for Model A carrier organizations; no code path uses them yet.
+QUOTE_CHANNEL = enumeration("quote_channel", "EMAIL", "MANUAL_ENTRY", "PORTAL", "API")
+CARRIER_QUOTE_STATUS = enumeration("carrier_quote_status", "PENDING_EXTRACTION", "EXTRACTION_FAILED", "NEEDS_REVIEW",
+                                   "APPROVED", "REJECTED", "DECLINED")
+# Same literals as the sourcing.rfq_template component constants.
+CHARGE_COMPONENT = enumeration("charge_component", "PICKUP", "ORIGIN", "FREIGHT", "DESTINATION")
+QUOTE_LINE_STATUS = enumeration("quote_line_status", "PROPOSED", "EDITED", "ACCEPTED", "DISCARDED")
+QUOTE_LINE_SOURCE = enumeration("quote_line_source", "EXTRACTED", "MANUAL", "SUBMITTED")

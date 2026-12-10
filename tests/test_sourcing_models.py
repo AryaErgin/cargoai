@@ -55,9 +55,11 @@ def test_migration_downgrade_to_0004_and_upgrade_again(sourcing_engine):
         assert {"ck_quote_requests_rate_mode", "ck_quote_requests_positive_container_count"} <= checks
 
 
-def test_phase2_tables_not_created(sourcing_engine):
+def test_phase2a_reply_tables_replace_the_phase1_carrier_replies_design(sourcing_engine):
+    # Plan 18.3: the single `carrier_replies` table of Section 4.5 was split into messages and quotes.
     tables = set(inspect(sourcing_engine).get_table_names())
-    assert "carrier_replies" not in tables and "carrier_quote_lines" not in tables
+    assert "carrier_replies" not in tables
+    assert {"carrier_reply_messages", "carrier_quotes", "carrier_quote_lines", "sourcing_events"} <= tables
 
 
 def test_downgrade_refuses_to_discard_rfq_history(sourcing_world, sourcing_engine):
@@ -417,7 +419,6 @@ def test_migration_0008_revision_chain():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
     revision = script.get_revision("0008_pickup_address")
     assert revision.down_revision == "0007_customer_role"
-    assert script.get_heads() == ["0008_pickup_address"]
 
 
 def test_postgresql_offline_migration_0008():

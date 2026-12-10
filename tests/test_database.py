@@ -32,7 +32,8 @@ TABLES = {"tenants", "locations", "location_aliases", "location_groups", "locati
           "equipment_types", "equipment_aliases", "suppliers", "rate_sheets", "rates", "charge_types",
           "rate_charges", "customers", "pricing_rules", "source_documents", "import_profiles", "import_jobs",
           "quote_requests", "quotes", "quote_lines", "exchange_rates", "rate_events",
-          "supplier_contacts", "supplier_lane_capabilities", "carrier_rfqs"}
+          "supplier_contacts", "supplier_lane_capabilities", "carrier_rfqs",
+          "carrier_reply_messages", "carrier_quotes", "carrier_quote_lines", "sourcing_events"}
 
 
 def migration_config(connection):
@@ -141,7 +142,7 @@ def test_postgresql_offline_migration():
     assert "UUID" in sql
     assert "TIMESTAMP WITH TIME ZONE" in sql
     assert "NUMERIC(18, 6)" in sql
-    assert sql.count("CREATE TABLE ") == 26  # Includes Alembic's version table.
+    assert sql.count("CREATE TABLE ") == 30  # Includes Alembic's version table.
     assert "BOOLEAN DEFAULT true" in sql
     assert "FOREIGN KEY(tenant_id, rate_sheet_id)" in sql
 
@@ -464,7 +465,7 @@ def test_seed_idempotence(session, demo):
     assert session.scalar(select(func.count()).select_from(Tenant)) == 1
     assert session.scalar(select(func.count()).select_from(Rate)) == 1
     assert session.scalar(select(func.count()).select_from(EquipmentType)) == 8
-    assert session.scalar(select(func.count()).select_from(ChargeType)) == 10
+    assert session.scalar(select(func.count()).select_from(ChargeType)) == 11
 
 
 def test_database_health_success_and_failure(engine, monkeypatch):

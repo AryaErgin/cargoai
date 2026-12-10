@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid, true
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, Uuid, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base, UUIDPrimaryKey, TenantOwned, Timestamps, owned, tenant_fk
@@ -80,6 +80,9 @@ class Rate(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     status: Mapped[str] = mapped_column(SHEET_STATUS, default="ACTIVE", server_default="ACTIVE")
     source_document_id: Mapped[UUID | None] = mapped_column(Uuid, index=True)
     source_reference: Mapped[str | None] = mapped_column(String(500))
+    # Sorted charge components (PICKUP/ORIGIN/FREIGHT/DESTINATION) this rate covers, set on rates approved from a
+    # carrier quote (0009). NULL = legacy/manual rate with unknown coverage.
+    charge_components: Mapped[list[str] | None] = mapped_column(JSON)
 
 
 class ChargeType(UUIDPrimaryKey, Base):
