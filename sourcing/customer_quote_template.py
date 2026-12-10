@@ -52,6 +52,23 @@ def assert_customer_safe(draft, forbidden):
         raise error
 
 
+# Carrier contact details in free text: e-mail, web address, phone numbers in common national and
+# international layouts (at least ten digits, optionally separated by spaces, dots, dashes or brackets).
+_CONTACT = re.compile(r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+"
+                      r"|\b(?:https?://|www\.)\S+"
+                      r"|\+\s*\d(?:[\s().-]*\d){6,}"
+                      r"|(?<![\d.,])\(?\d(?:[\s().-]{0,2}\d){9,}(?![\d]|[.,]\d)", re.I)
+_DATE = re.compile(r"(?<!\d)(?:\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})(?!\d)")
+
+
+def assert_no_contact_details(text):
+    """Carrier-written text shown to a customer may not carry anyone's e-mail, phone or web address."""
+    if text and _CONTACT.search(_DATE.sub(" ", unicodedata.normalize("NFKC", text))):
+        error = SourcingConflict("Free time text contains contact details; rewrite it before drafting")
+        error.code = "CUSTOMER_DRAFT_CONTACT_DETAILS"
+        raise error
+
+
 def _allocated(parts, sell):
     total = sum((amount for _, amount in parts), Decimal(0))
     if not total:

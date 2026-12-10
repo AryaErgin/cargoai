@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from database.models import Customer, Location, LocationAlias, Tenant
-from database.pilot_rls import PilotIsolationError, provision
+from database.pilot_rls import PilotIsolationError, provision, provision_maintenance
 from database.repositories.customer_repository import create_customer
 from database.repositories.tenant_repository import create_tenant
 from database.seed import seed_demo
@@ -85,7 +85,7 @@ def postgres():
             with admin.begin() as conn:
                 provision(conn, "demo_app")
                 provision(conn, "demo_app")
-            yield SimpleNamespace(admin=admin, app=app, a=a, b=b, port=port)
+            yield SimpleNamespace(admin=admin, app=app, a=a, b=b, port=port, engine=engine)
         finally:
             app.dispose()
             admin.dispose()
@@ -173,3 +173,51 @@ def test_service_separate_extraction_transactions_cli_and_http(postgres, monkeyp
     with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 32100)) as client:
         response = client.get("/internal/sourcing/quotes")
         assert response.status_code == 200 and receipt["carrier_quote_id"] in response.text
+
+
+def _login(pg, name, attributes):
+    password = secrets.token_urlsafe(32)
+    with pg.admin.begin() as conn:
+        secret = conn.scalar(text("SELECT pg_catalog.quote_literal(:password)"), {"password": password})
+        conn.exec_driver_sql(f"DROP ROLE IF EXISTS {name}")
+        conn.exec_driver_sql(f"CREATE ROLE {name} LOGIN {attributes} PASSWORD " + secret)
+    return pg.engine(name, password)
+
+
+def test_maintenance_role_reads_every_tenant_but_cannot_change_schema(postgres, monkeypatch):
+    pg = postgres
+    maint = _login(pg, "demo_maint", "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS")
+    plain = _login(pg, "demo_plain", "NOSUPERUSER NOBYPASSRLS")
+    try:
+        with pg.admin.begin() as conn:
+            with pytest.raises(PilotIsolationError, match="BYPASSRLS"):
+                provision_maintenance(conn, "demo_plain")
+            conn.exec_driver_sql("GRANT demo_app TO demo_maint")
+            with pytest.raises(PilotIsolationError, match="member of another role"):
+                provision_maintenance(conn, "demo_maint", "demo_app")
+            conn.exec_driver_sql("REVOKE demo_app FROM demo_maint")
+        with pg.admin.begin() as conn:
+            provision_maintenance(conn, "demo_maint", "demo_app")
+        monkeypatch.setenv("CARGOAI_PILOT_RLS", "0")
+        monkeypatch.setenv("CARGOAI_DB_MAINTENANCE", "1")
+        # Onboarding and reference work see every tenant despite FORCE ROW LEVEL SECURITY.
+        with session_scope(maint) as session:
+            assert set(session.scalars(select(Customer.name))) >= {"Customer A", "Customer B"}
+            tenant = create_tenant(session, name="Onboarded synthetic company", slug="onboarded-demo").id
+            create_customer(session, tenant, name="Customer C")
+        with pytest.raises(DBAPIError), maint.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE public.customers NO FORCE ROW LEVEL SECURITY")
+        with pytest.raises(DBAPIError), maint.begin() as conn:
+            conn.exec_driver_sql("DELETE FROM sourcing_events")
+        # Maintenance mode refuses logins without BYPASSRLS and privileged logins.
+        for engine in (plain, pg.admin):
+            with pytest.raises(PilotIsolationError), session_scope(engine) as session:
+                session.execute(text("SELECT 1"))
+        # The application login still sees only its own tenant after onboarding.
+        monkeypatch.setenv("CARGOAI_DB_MAINTENANCE", "0")
+        monkeypatch.setenv("CARGOAI_PILOT_RLS", "1")
+        with session_scope(pg.app, pg.a) as session:
+            assert session.scalars(select(Customer.name)).all() == ["Customer A"]
+    finally:
+        maint.dispose()
+        plain.dispose()

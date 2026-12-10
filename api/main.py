@@ -28,6 +28,12 @@ from api.operator_reminders import router as reminders_router
 from api.operator_road import router as road_router
 
 
+from database.pilot_rls import maintenance
+
+# The maintenance login bypasses row security; it is for host tools only and never serves HTTP.
+if maintenance():
+    raise RuntimeError("CARGOAI_DB_MAINTENANCE=1 is for host maintenance tools; unset it before starting the API")
+
 MAX_INPUT_LENGTH = 20_000
 
 app = FastAPI(title="CargoAI Parser API")

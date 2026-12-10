@@ -12,6 +12,7 @@ from database.repositories import carrier_reply_repository as repo
 from database.repositories.sourcing_repository import get_carrier_rfq, get_quote_request
 from sourcing import config
 from sourcing.events import record_event
+from sourcing.llm_budget import charge_llm_call
 from sourcing.exceptions import CarrierExtractionError, InvalidTransition, SourcingNotFound
 from sourcing.extraction_validation import validate_quote
 from sourcing.quote_contract import ExtractedReply, from_extraction
@@ -72,6 +73,8 @@ def prepare_extraction(session, tenant_id, quote_id, *, replace_reviewed=False, 
     context = {"origin_name": origin.name, "origin_locode": origin.un_locode,
                "destination_name": destination.name, "destination_locode": destination.un_locode,
                "equipment_code": equipment.canonical_code, "requested_currency": request.requested_currency}
+    # `command` locked the tenant first and the quote second; the budget lock re-uses the tenant lock.
+    charge_llm_call(session, tenant_id, "REPLY_EXTRACTION", channel)
     quote.extraction_attempts += 1
     record_event(session, tenant_id, "CARRIER_QUOTE", quote.id, "EXTRACTION_STARTED", channel,
                  details={"attempt_no": quote.extraction_attempts, "rfq_id": str(rfq.id),
@@ -121,6 +124,42 @@ def _replace_extracted_lines(session, tenant_id, quote, new_lines, rows, replace
         next_no += 1
 
 
+# Correction field name -> quote columns it covers (see sourcing.corrections.QUOTE_FIELDS).
+_TERM_FIELDS = {"valid_from": ("valid_from",), "valid_to": ("valid_to",),
+                "transit": ("transit_days_min", "transit_days_max"), "free_time": ("free_time_text",)}
+
+
+def _same(a, b):
+    if isinstance(a, str) and isinstance(b, str):
+        return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+    return a == b
+
+
+def _merge_terms(session, tenant_id, quote, parsed):
+    """Apply re-extracted terms column by column without losing earlier values.
+
+    A value the new extraction does not return keeps the current one (from a document, an earlier extraction
+    or the operator). A term the operator corrected is never overwritten. Any other non-empty value that the
+    new extraction changes is replaced. Both cases are returned so validation raises an ACK."""
+    corrected = set(session.scalars(select(ExtractionCorrection.field).where(
+        ExtractionCorrection.tenant_id == tenant_id, ExtractionCorrection.carrier_quote_id == quote.id,
+        ExtractionCorrection.quote_line_id.is_(None))))
+    differ = []
+    for field, columns in _TERM_FIELDS.items():
+        changed = [column for column in columns if getattr(parsed, column) is not None
+                   and not _same(getattr(parsed, column), getattr(quote, column))]
+        if not changed:
+            continue
+        if field in corrected:
+            differ.append({"field": field, "resolution": "KEPT_OPERATOR_VALUE"})
+            continue
+        if any(getattr(quote, column) is not None for column in changed):
+            differ.append({"field": field, "resolution": "REPLACED"})
+        for column in changed:
+            setattr(quote, column, getattr(parsed, column))
+    return differ
+
+
 @command
 def record_extraction(session, tenant_id, quote_id, attempt_no, *, model, raw=None, error_code=None,
                       channel="CLI", now=None):
@@ -145,12 +184,13 @@ def record_extraction(session, tenant_id, quote_id, attempt_no, *, model, raw=No
         record_event(session, tenant_id, "CARRIER_QUOTE", quote.id, "EXTRACTION_FAILED", channel,
                      details={"attempt_no": attempt_no, "code": quote.extraction_error_code})
     else:
-        for field in ("declined", "decline_reason", "valid_from", "valid_to", "transit_days_min", "transit_days_max",
-                      "notes", "free_time_text"):
+        for field in ("declined", "decline_reason", "notes"):
             setattr(quote, field, getattr(parsed, field))
+        differ = _merge_terms(session, tenant_id, quote, parsed)
         _replace_extracted_lines(session, tenant_id, quote, parsed.lines, rows, started["replace_reviewed"])
         document_lines = (quote.extraction_raw or {}).get("document_lines", {})
-        quote.extraction_raw = {**parsed.model_dump(mode="json"), **({"document_lines": document_lines} if document_lines else {})}
+        quote.extraction_raw = {**parsed.model_dump(mode="json"), **({"document_lines": document_lines} if document_lines else {}),
+                                **({"terms_differ": differ} if differ else {})}
         quote.extraction_schema_version = "carrier_reply_v1"
         quote.acknowledged_warnings = []
         remaining = repo.list_quote_lines(session, tenant_id, quote.id)

@@ -1,7 +1,7 @@
 # Tender/lot special-rate RFQs (phase A) and door-to-door quote assembly (phase B)
 
-Status: PROPOSED (2026-12-10). AGENTS.md section 7 approval rule applies: no code before the user approves
-this plan and answers section 4. Branch `tedarik-ajani`. All rules in AGENTS.md section 2 and the decisions in
+Status: Phase B APPROVED (2026-12-10); implementation in small groups (section 4.1 has the decisions). Phase A
+starts only after a separate user approval. Branch `tedarik-ajani`. All rules in AGENTS.md section 2 and the decisions in
 section 6 bind. Builds on `docs/plans/2026-11-09-carrier-sourcing-agent.md` sections 17-19 (2a/2b reply
 ingestion, validation, comparison, customer drafts).
 
@@ -411,6 +411,20 @@ download.
    the pilot use an indexed fuel clause (e.g. EPDK diesel) that we should compute? Is the 15% ACK threshold right?
 6. **KDV:** show haulage and customs service fees excluding VAT with a "KDV hariç" note (proposed), or include KDV
    in the customer total?
+
+### 4.1 User decisions (2026-12-10, binding)
+Order B then A is approved.
+1. Target freight sharing is chosen per lane x carrier x round, with an "apply to all invited carriers" shortcut.
+   The shared value is the exact figure and is audited. (Phase A)
+2. A tender award creates no active rates automatically: it creates DRAFT contract rates that the operator
+   approves. (Phase A)
+3. Award/decline notice drafts to carriers: later.
+4. On-carriage (DELIVERY) rule as proposed in B.3: delivery address present and the customer pays destination
+   (BUYER with destination scope, SELLER DAP/DPU/DDP, UNKNOWN).
+5. Fuel: manual percent adjustment version for now; changes above 15% need an operator ACK
+   (`TARIFF_LARGE_CHANGE`); EPDK index later.
+6. Inland haulage and customs service fees are shown to the customer excluding VAT with a "KDV hariç" /
+   "excl. VAT" note. This is a tenant setting (default: excluding VAT with the note).
 
 ## 5. Risks and edge cases
 - Nullable `carrier_rfqs.quote_request_id` breaks hidden assumptions. Mitigation: T-A1 grep list, CHECK, full

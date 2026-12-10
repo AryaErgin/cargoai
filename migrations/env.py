@@ -33,5 +33,10 @@ else:
     else:
         engine = build_engine(config.attributes.get("database_url") or database_url())
         with engine.connect() as connection:
+            if connection.dialect.name == "postgresql":
+                # On a pilot database with FORCE ROW LEVEL SECURITY a non-bypass owner would silently see
+                # zero tenant rows in a data migration. With row_security off PostgreSQL raises instead.
+                connection.exec_driver_sql("SET row_security = off")
+                connection.commit()
             configure(connection=connection)
         engine.dispose()

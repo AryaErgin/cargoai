@@ -1,6 +1,6 @@
 # PostgreSQL backup and recovery
 
-Use a compatible PostgreSQL client installation with `pg_dump`, `pg_restore` and `createdb` on PATH, and the CargoAI Python environment. The commands below use libpq connection settings. Set `PGHOST`, `PGPORT` and `PGUSER` to the intended PostgreSQL instance. Use the owner's private password file through `PGPASSFILE` or an environment secret supplied by your process manager. On Unix, a password file must be readable only by its owner. The backup utility accepts a plain database name and reads credentials through libpq. [PostgreSQL password file](https://www.postgresql.org/docs/current/libpq-pgpass.html)
+Use a compatible PostgreSQL client installation with `pg_dump`, `pg_restore` and `createdb` on PATH, and the CargoAI Python environment. The commands below use libpq connection settings. Set `PGHOST`, `PGPORT` and `PGUSER` to the intended PostgreSQL instance. For a backup of the pilot database, set `PGUSER` to the maintenance role (`cargoai_maint`, see [pilot-postgres-rls.md](pilot-postgres-rls.md#maintenance-role)). The owner and the application login are subject to FORCE ROW LEVEL SECURITY, so `pg_dump` stops with an error for them. Use the maintenance role's private password file through `PGPASSFILE` or an environment secret supplied by your process manager. On Unix, a password file must be readable only by its owner. The backup utility accepts a plain database name and reads credentials through libpq. [PostgreSQL password file](https://www.postgresql.org/docs/current/libpq-pgpass.html)
 
 ## Create a backup
 
@@ -22,7 +22,7 @@ The command writes a temporary archive beside the destination, verifies its tabl
 python -m database.backup restore --new-database cargoai_recovery_20261210 --archive /protected/backups/cargoai-pilot-2026-12-10.dump
 ```
 
-Restore applies the archive in one transaction with its original ownership and privileges. If it fails, the newly created database can remain empty. Investigate while it is isolated, then retry into a fresh name. Confirm the Alembic revision, expected tenant and row counts, representative Decimal amounts, attachment byte digests and applicable role isolation before switching any connection. [PostgreSQL restore](https://www.postgresql.org/docs/current/app-pgrestore.html)
+Restore applies the archive in one transaction with its original ownership and privileges. If it fails, the newly created database can remain empty. Investigate while it is isolated, then retry into a fresh name. Count rows with the maintenance role and `CARGOAI_DB_MAINTENANCE=1`; the application login sees only one tenant. Confirm the Alembic revision, expected tenant and row counts, representative Decimal amounts, attachment byte digests and applicable role isolation before switching any connection. [PostgreSQL restore](https://www.postgresql.org/docs/current/app-pgrestore.html)
 
 ## Reapply erasures
 

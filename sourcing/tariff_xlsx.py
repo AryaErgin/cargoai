@@ -9,6 +9,7 @@ from openpyxl.utils import column_index_from_string, coordinate_to_tuple, get_co
 
 from sourcing.charge_components import CHARGE_COMPONENTS
 from sourcing.inbound_files import FileRejected
+from sourcing.llm_budget import LlmBudgetExhausted, LlmLimitReached, limit_issue
 from sourcing.lane_check import text_matches_location
 from sourcing.tariff_mapping import TariffMapping
 from sourcing.turkiye_tariff import FIELDS as TURKISH_FIELDS, currency_code, header_token, local_charge
@@ -149,10 +150,19 @@ def read_tariff(content, context, *, mapper=None):
               "valid_from": None, "valid_to": None}
     dates = {"valid_from": set(), "valid_to": set()}
     matches = ignored = 0
+    limit, skipped = None, []
     for name, grid in sheets.items():
         if not grid:
             continue
-        mapping, inferred = _mapping(grid, mapper)
+        try:
+            mapping, inferred = _mapping(grid, mapper if not limit else None)
+        except LlmBudgetExhausted:
+            raise  # the document stays pending and can be parsed again tomorrow
+        except LlmLimitReached as error:
+            limit, mapping = error, None
+        if not mapping and limit:
+            skipped.append(name)
+            continue
         if not mapping:
             result["issues"].append(_issue("TARIFF_HEADERS_UNRESOLVED", "ACK", sheet=name))
             continue
@@ -206,6 +216,10 @@ def read_tariff(content, context, *, mapper=None):
                     "all_in": False, "evidence": cell["text"]})
                 result["sources"].append({"source_kind": "SHEET_CELL", "sheet_name": name, "cell_ref": cell["ref"],
                                          "locator": "EXACT"})
+    if limit:
+        if not result["lines"]:
+            raise limit
+        result["issues"].append(limit_issue(limit, skipped_sheets=skipped[:20], skipped_count=len(skipped)))
     if ignored:
         result["issues"].append(_issue("TARIFF_ROWS_IGNORED", "INFO", count=ignored))
     if matches > 1:

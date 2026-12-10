@@ -6,6 +6,7 @@ import pdfplumber
 from pdfplumber.utils.exceptions import PdfminerException
 
 from sourcing.inbound_files import FileRejected
+from sourcing.llm_budget import LlmBudgetExhausted, LlmLimitReached, limit_issue
 from sourcing.pdf_limits import pdf_decode_budget
 
 
@@ -21,6 +22,7 @@ def read_pdf(content, extract):
 
 def _read_pdf(content, extract):
     pages, blocks, sources, issues = [], [], [], []
+    limit, skipped = None, []
     with pdf_decode_budget(), pdfplumber.open(BytesIO(content)) as pdf:
         if len(pdf.pages) > 100:
             raise FileRejected("PDF_PAGE_LIMIT")
@@ -34,7 +36,17 @@ def _read_pdf(content, extract):
                     issues.append({"code": "PDF_SCANNED_USE_SCREENSHOT", "severity": "ACK",
                                    "line_id": None, "params": {"page": page.page_number}})
                     continue
-                block = extract(text)
+                if limit:
+                    skipped.append(page.page_number)
+                    continue
+                try:
+                    block = extract(text)
+                except LlmBudgetExhausted:
+                    raise  # the document stays pending and can be parsed again tomorrow
+                except LlmLimitReached as error:
+                    limit = error
+                    skipped.append(page.page_number)
+                    continue
                 blocks.append(block)
                 for line in block.lines:
                     evidence = line.evidence.split()
@@ -51,6 +63,11 @@ def _read_pdf(content, extract):
                 page.close()
     if not pages:
         raise FileRejected("EMPTY_DOCUMENT")
+    if limit:
+        if not blocks:
+            raise limit
+        # Pages past the limit were not read: the operator must check them by hand before approval.
+        issues.append(limit_issue(limit, skipped_pages=skipped[:20], skipped_count=len(skipped)))
     return {"page_count": len(pages), "parsed_text": "\f".join(pages), "blocks": blocks,
             "sources": sources, "issues": issues,
             "parse_status": "PARSED" if blocks else "NO_TEXT_LAYER"}

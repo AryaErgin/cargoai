@@ -88,6 +88,9 @@ def validate_quote(session, tenant_id, quote, *, now=None):
         data.append(fields)
     issues = validate_lines_pure(data, message.reply_text if message else "", snapshot)
     issues.extend(item for doc in docs.values() for item in (doc.parse_issues or []))
+    # Re-extraction disagreed with a stored term: kept the operator's value or replaced an earlier one.
+    issues.extend(issue("EXTRACTED_TERMS_DIFFER", "ACK", **item)
+                  for item in (quote.extraction_raw or {}).get("terms_differ", []))
     if rfq.requested_components is None:
         issues.append(issue("REQUESTED_SCOPE_DERIVED", "INFO"))
     if message:

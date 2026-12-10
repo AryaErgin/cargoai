@@ -11,7 +11,7 @@ from database.repositories._scoped import create_owned, get_owned
 from database.repositories.carrier_reply_repository import get_carrier_quote
 from database.repositories.sourcing_repository import get_quote_request
 from pricing.pricing_engine import price_quote
-from sourcing.customer_quote_template import assert_customer_safe, render_customer_draft
+from sourcing.customer_quote_template import assert_customer_safe, assert_no_contact_details, render_customer_draft
 from sourcing.events import record_event
 from sourcing.exceptions import InvalidSourcingRequest, InvalidTransition, SourcingConflict, SourcingNotFound
 from sourcing.extraction_validation import quote_context
@@ -69,6 +69,7 @@ def create_customer_draft(session, tenant_id, quote_request_id, payload, *, chan
                *(line.source_total_amount for line in result.line_items),
                *(line.converted_total for line in result.line_items)}
     free_time = offer.free_time_text if form.confirm_free_time else None
+    assert_no_contact_details(free_time)
     forbidden = {"names": names, "amounts": amounts}
     # Untrusted strings must pass even where they repeat an otherwise valid sell figure.
     for text in [*signature, result.origin, result.destination, free_time]:

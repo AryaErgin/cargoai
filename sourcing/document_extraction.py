@@ -16,6 +16,7 @@ from sourcing.extraction import ExtractionInput, ExtractionLimit, MessagePurged,
 from sourcing.extraction_validation import quote_context, validate_quote
 from sourcing.image_contract import ImageTranscript
 from sourcing.inbound_files import FileRejected
+from sourcing import llm_budget
 from sourcing.quote_contract import ExtractedReply, from_extraction
 from sourcing.service import _now, command
 from sourcing.tariff_pdf import read_pdf
@@ -91,14 +92,20 @@ def _same_job(doc, quote, job):
 
 
 @command
-def _reserve(session, tenant, job, channel):
+def _reserve(session, tenant, job, channel, purpose, first, reserve_calls=1):
+    """Charge one provider call; the first call of a parse also reserves the quote's extraction attempt.
+
+    `command` locks the tenant row first, then `_rows` locks the document and quote: the same order as every
+    other sourcing command, so concurrent parses cannot deadlock. A budget refusal rolls both back."""
     doc, quote = _rows(session, tenant, job.document_id)
     _same_job(doc, quote, job)
-    if quote.extraction_attempts >= config.max_extractions():
-        raise ExtractionLimit("Quote extraction attempt limit reached")
-    quote.extraction_attempts += 1
-    record_event(session, tenant, "CARRIER_REPLY_DOCUMENT", doc.id, "EXTRACTION_STARTED", channel,
-                 details={"quote_id": str(quote.id), "attempt_no": quote.extraction_attempts})
+    if first:
+        if quote.extraction_attempts >= config.max_extractions():
+            raise ExtractionLimit("Quote extraction attempt limit reached")
+        quote.extraction_attempts += 1
+        record_event(session, tenant, "CARRIER_REPLY_DOCUMENT", doc.id, "EXTRACTION_STARTED", channel,
+                     details={"quote_id": str(quote.id), "attempt_no": quote.extraction_attempts})
+    llm_budget.charge_llm_call(session, tenant, purpose, channel, reserve_calls=reserve_calls)
     return quote.extraction_attempts
 
 
@@ -218,30 +225,34 @@ def parse_document(session_factory, tenant_id, document_id, *, extractor, mapper
     if isinstance(job, dict):
         return job
 
-    reserved = False
-    def reserve():
-        nonlocal reserved
-        if not reserved:
-            with session_factory() as session:
-                job.attempt = _reserve(session, tenant_id, job, channel)
-                session.commit()
-            reserved = True
+    reserved, calls = False, 0
+    def reserve(purpose, reserve_calls=1):
+        """Charge one provider call; `reserve_calls` > 1 also requires budget for the calls that follow."""
+        nonlocal reserved, calls
+        if calls >= llm_budget.max_calls_per_document():
+            raise llm_budget.LlmLimitReached("This document reached its LLM call limit",
+                                             metadata={"limit": llm_budget.max_calls_per_document()})
+        with session_factory() as session:
+            attempt = _reserve(session, tenant_id, job, channel, purpose, not reserved, reserve_calls)
+            session.commit()
+        job.attempt, reserved = attempt, True
+        calls += 1
 
     def extract(text):
-        reserve()
+        reserve("DOCUMENT_EXTRACTION")
         public = {k: v for k, v in job.context.items() if k not in ("origin_names", "destination_names")}
         raw = extractor.extract(ExtractionInput(job.quote_id, job.attempt, text, public))
         return from_extraction(ExtractedReply.model_validate(raw))
 
     class MeteredMapper:
         def map_columns(self, rows):
-            reserve()
+            reserve("TARIFF_COLUMN_MAPPING")
             return mapper.map_columns(rows)
 
     def transcribe(content):
         if transcriber is None:
             raise FileRejected("TRANSCRIBER_REQUIRED")
-        reserve()
+        reserve("IMAGE_TRANSCRIPTION", reserve_calls=2)  # never strand a transcript without its extraction
         return transcriber.transcribe(content)
 
     try:
