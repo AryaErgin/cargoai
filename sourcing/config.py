@@ -51,3 +51,12 @@ def message_domain():
     if not _DOMAIN.match(domain):
         raise SourcingConfigurationError("CARGOAI_RFQ_MESSAGE_DOMAIN must be a plain DNS domain")
     return domain
+
+
+def tariff_change_ack_pct():
+    """Inland tariff rows changing by more than this percentage need an operator ACK (plan 4.1 #5)."""
+    return _bounded_int("CARGOAI_TARIFF_CHANGE_ACK_PCT", 15, 1, 100)
+
+
+def inland_tariff_max_rows():
+    return _bounded_int("CARGOAI_INLAND_TARIFF_MAX_ROWS", 20000, 1, 100000)

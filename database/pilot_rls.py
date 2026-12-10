@@ -170,7 +170,7 @@ def provision(connection, role):
         connection.exec_driver_sql(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         connection.exec_driver_sql(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
         if name == "tenants":
-            grants = "SELECT, UPDATE (rfq_sender_name,rfq_sender_email,rfq_sender_phone,default_customer_role,quote_presentation,updated_at)"
+            grants = "SELECT, UPDATE (rfq_sender_name,rfq_sender_email,rfq_sender_phone,default_customer_role,quote_presentation,inland_fees_vat_display,updated_at)"
         elif name in {"sourcing_events", "rate_events"}:
             grants = "SELECT, INSERT"
         else:

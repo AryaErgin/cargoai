@@ -2,7 +2,7 @@ from sqlalchemy import Boolean, CheckConstraint, String, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base, UUIDPrimaryKey, Timestamps
-from database.models.enums import CUSTOMER_ROLE, TENANT_TYPE
+from database.models.enums import CUSTOMER_ROLE, INLAND_FEES_VAT_DISPLAY, TENANT_TYPE
 
 
 class Tenant(UUIDPrimaryKey, Timestamps, Base):
@@ -23,3 +23,6 @@ class Tenant(UUIDPrimaryKey, Timestamps, Base):
     tenant_type: Mapped[str] = mapped_column(TENANT_TYPE, default="FORWARDER", server_default="FORWARDER")
     # Default customer role for new sourcing requests when the operator does not choose one.
     default_customer_role: Mapped[str] = mapped_column(CUSTOMER_ROLE, default="UNKNOWN", server_default="UNKNOWN")
+    # Inland haulage and customs service fees: excluded from the customer total with a "KDV hariç" note (4.1 #6).
+    inland_fees_vat_display: Mapped[str] = mapped_column(INLAND_FEES_VAT_DISPLAY, default="EXCLUDED_WITH_NOTE",
+                                                         server_default="EXCLUDED_WITH_NOTE")

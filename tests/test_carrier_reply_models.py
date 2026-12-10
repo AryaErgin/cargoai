@@ -90,7 +90,8 @@ def test_migration_0009_revision_chain():
     assert script.get_revision("0009_replies").down_revision == "0008_pickup_address"
     assert script.get_revision("0010_documents").down_revision == "0009_replies"
     assert script.get_revision("0011_selection").down_revision == "0010_documents"
-    assert script.get_heads() == ["0011_selection"]
+    assert script.get_revision("0012_inland").down_revision == "0011_selection"
+    assert script.get_heads() == ["0012_inland"]
 
 
 def test_migration_0009_round_trip_keeps_rfqs(sourcing_world, sourcing_engine):

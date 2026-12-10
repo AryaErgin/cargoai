@@ -1,3 +1,4 @@
+from database.models.inland_tariff import InlandTariffFamily, InlandTariffRow, InlandTariffVersion, ServiceFee
 from database.models.offer import CustomerQuotationDraft, ExtractionCorrection
 from database.models.tenant import Tenant
 from database.models.location import Location, LocationAlias, LocationGroup, LocationGroupMember
@@ -19,4 +20,5 @@ __all__ = ["CustomerQuotationDraft", "ExtractionCorrection", "Tenant", "Location
            "ChargeType", "RateCharge", "PricingRule", "SourceDocument", "ImportProfile",
            "ImportJob", "QuoteRequest", "Quote", "QuoteLine", "ExchangeRate", "RateEvent",
            "SupplierContact", "SupplierLaneCapability", "CarrierRFQ", "CarrierReplyMessage",
-           "CarrierQuote", "CarrierQuoteLine", "SourcingEvent", "CarrierReplyDocument", "QuoteLineSource"]
+           "CarrierQuote", "CarrierQuoteLine", "SourcingEvent", "CarrierReplyDocument", "QuoteLineSource",
+           "InlandTariffFamily", "InlandTariffVersion", "InlandTariffRow", "ServiceFee"]

@@ -38,3 +38,13 @@ CARRIER_QUOTE_STATUS = enumeration("carrier_quote_status", "PENDING_EXTRACTION",
 CHARGE_COMPONENT = enumeration("charge_component", "PICKUP", "ORIGIN", "FREIGHT", "DESTINATION")
 QUOTE_LINE_STATUS = enumeration("quote_line_status", "PROPOSED", "EDITED", "ACCEPTED", "DISCARDED")
 QUOTE_LINE_SOURCE = enumeration("quote_line_source", "EXTRACTED", "MANUAL", "SUBMITTED")
+# Door-to-door inland haulage tariffs and service fees (migration 0012).
+INLAND_DIRECTION = enumeration("inland_direction", "PRE_CARRIAGE", "ON_CARRIAGE", "BOTH")
+INLAND_VERSION_STATUS = enumeration("inland_version_status", "DRAFT", "ACTIVE", "SUPERSEDED", "REJECTED")
+INLAND_VERSION_ORIGIN = enumeration("inland_version_origin", "UPLOAD", "PERCENT_ADJUSTMENT")
+INLAND_MAPPING_SOURCE = enumeration("inland_mapping_source", "HEADER_SYNONYMS", "PREVIOUS_VERSION", "LLM_CONFIRMED", "MANUAL")
+INLAND_BASIS = enumeration("inland_basis", "PER_CONTAINER", "PER_TRIP")
+SERVICE_FEE_CODE = enumeration("service_fee_code", "EXPORT_CUSTOMS_CLEARANCE")
+SERVICE_FEE_BASIS = enumeration("service_fee_basis", "PER_SHIPMENT")
+# Tenant setting (plan 4.1 #6): inland haulage and customs service fees shown excl. VAT with a note by default.
+INLAND_FEES_VAT_DISPLAY = enumeration("inland_fees_vat_display", "EXCLUDED_WITH_NOTE", "INCLUDED")
