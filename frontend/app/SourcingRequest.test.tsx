@@ -330,3 +330,46 @@ describe("Past cargo ready date", () => {
     expect(warning()).toBeNull();
   });
 });
+
+describe("Pickup address", () => {
+  const pickupInput = () => screen.getByLabelText("Pickup address (optional)") as HTMLInputElement;
+
+  it.each(["  Organize Sanayi, Mersin ", null, 42])("never prefills from a parsed pickup location (%j)", async value => {
+    extraction = { ...extracted, pickup_location: value };
+    await extractOnly();
+    expect(pickupInput().value).toBe("");
+    expect(pickupInput().maxLength).toBe(500);
+    expect(document.getElementById(pickupInput().getAttribute("aria-describedby") ?? "")?.textContent)
+      .toMatch(/Do not include customer names/);
+  });
+
+  it("sends the trimmed address to sourcing only, never to pricing", async () => {
+    extraction = { ...extracted, pickup_location: "Hamburg" };
+    await extractOnly();
+    fireEvent.change(pickupInput(), { target: { value: "  Street 1, Mersin  " } });
+    await calculate();
+    expect(bodyOf("/quote/spot")).not.toHaveProperty("pickup_address");
+    expect(bodyOf("/quote/spot")).not.toHaveProperty("pickup_location");
+    fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
+    await screen.findByText(/3 RFQ drafts prepared/);
+    expect(bodyOf("/sourcing/requests").pickup_address).toBe("Street 1, Mersin");
+  });
+
+  it("omits an empty address from the sourcing request", async () => {
+    extraction = { ...extracted, pickup_location: "Hamburg" };
+    await extractOnly();
+    fireEvent.change(pickupInput(), { target: { value: "   " } });
+    await calculate();
+    fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
+    await screen.findByText(/3 RFQ drafts prepared/);
+    expect(bodyOf("/sourcing/requests")).not.toHaveProperty("pickup_address");
+  });
+
+  it("editing the address clears the sourcing panel", async () => {
+    await calculateWithoutRate();
+    expect(screen.getByRole("region", { name: "Carrier sourcing" })).toBeTruthy();
+    fireEvent.change(pickupInput(), { target: { value: "New street 2" } });
+    expect(screen.queryByRole("region", { name: "Carrier sourcing" })).toBeNull();
+    expect(pickupInput().value).toBe("New street 2");
+  });
+});

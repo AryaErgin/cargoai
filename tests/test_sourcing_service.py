@@ -71,7 +71,7 @@ def test_reverse_lane_creates_request_and_drafts(sourcing_world):
     assert {rfq.status for rfq in rfqs} == {"DRAFT"}
     assert sorted(rfq.selection_metadata["rank"] for rfq in rfqs) == [1, 2]
     assert all(rfq.response_due_at == FIXED_NOW + timedelta(hours=48) for rfq in rfqs)
-    assert all(rfq.template_version == "rfq_ocean_fcl_en_v4" and rfq.sent_at is None for rfq in rfqs)
+    assert all(rfq.template_version == "rfq_ocean_fcl_en_v5" and rfq.sent_at is None for rfq in rfqs)
     assert {rfq.recipient_email for rfq in rfqs} == {"quotes.anatolia@example.com", "rfq.blueline@example.com"}
     assert len({rfq.outbound_message_id for rfq in rfqs}) == 2
 
@@ -371,7 +371,7 @@ def _set_default_role(world, tenant_id, role):
     ("BUYER", "FOB", "- Destination local charges"),
     ("SELLER", "FOB", "- Origin local charges (incl. export customs clearance)"),
     ("UNKNOWN", "FOB", "- Origin and destination local charges"),
-    ("seller", "DDP", "- Destination local charges incl. import customs clearance, duties and taxes"),
+    ("seller", "DDP", "- Destination local charges and import customs clearance service fee (import duties, taxes and government fees excluded)"),
 ])
 def test_role_is_stored_and_selects_draft_lines(sourcing_world, role, incoterm, expected_line):
     world = sourcing_world
@@ -379,7 +379,7 @@ def test_role_is_stored_and_selects_draft_lines(sourcing_world, role, incoterm, 
     assert result["rfq_drafts_created"] == 2
     assert _request_row(world, result).customer_role == role.upper()
     for rfq in rfqs_of(world, result):
-        assert expected_line in rfq.body.splitlines() and rfq.template_version == "rfq_ocean_fcl_en_v4"
+        assert expected_line in rfq.body.splitlines() and rfq.template_version == "rfq_ocean_fcl_en_v5"
         assert "buyer" not in rfq.body.lower() and "seller" not in rfq.body.lower()
     detail = service.get_request_detail(world.session, world.tenant_id, UUID(result["quote_request_id"]), now=FIXED_NOW)
     assert detail["customer_role"] == role.upper()
@@ -492,3 +492,144 @@ def test_tenant_default_role_is_isolated(sourcing_world):
     assert _request_row(world, theirs).customer_role == "SELLER"
     with pytest.raises(SourcingNotFound):
         service.get_request_detail(world.session, world.tenant_id, UUID(theirs["quote_request_id"]))
+
+
+# --- v5: pickup address --------------------------------------------------------------------------------
+
+PICKUP_LINE = "- Pickup / pre-carriage from shipper's premises to POL"
+ORIGIN_LINE = "- Origin local charges (incl. export customs clearance)"
+ADDRESS = "Organize Sanayi Bolgesi 5. Cadde No 12, Mersin"
+
+
+def test_pickup_address_stored_drafted_and_in_detail(sourcing_world):
+    world = sourcing_world
+    result = start(world, incoterm="FOB", customer_role="SELLER", pickup_address="  Organize Sanayi Bolgesi\n5. Cadde No 12,\tMersin ")
+    assert result["rfq_drafts_created"] == 2
+    assert _request_row(world, result).pickup_address == ADDRESS
+    for rfq in rfqs_of(world, result):
+        lines = rfq.body.splitlines()
+        assert f"Pickup address: {ADDRESS}" in lines
+        assert PICKUP_LINE in lines and ORIGIN_LINE in lines
+        assert lines.index(PICKUP_LINE) < lines.index(ORIGIN_LINE)
+        assert rfq.template_version == "rfq_ocean_fcl_en_v5"
+    detail = service.get_request_detail(world.session, world.tenant_id, UUID(result["quote_request_id"]), now=FIXED_NOW)
+    assert detail["pickup_address"] == ADDRESS
+
+
+def test_seller_fob_without_address_requests_origin_only(sourcing_world):
+    world = sourcing_world
+    result = start(world, incoterm="FOB", customer_role="SELLER")
+    assert _request_row(world, result).pickup_address is None
+    for rfq in rfqs_of(world, result):
+        assert PICKUP_LINE not in rfq.body.splitlines() and "Pickup address" not in rfq.body
+        assert ORIGIN_LINE in rfq.body.splitlines()
+    detail = service.get_request_detail(world.session, world.tenant_id, UUID(result["quote_request_id"]), now=FIXED_NOW)
+    assert detail["pickup_address"] is None
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t", None])
+def test_blank_pickup_address_is_absent_and_reuses_request(sourcing_world, blank):
+    world = sourcing_world
+    created = start(world, incoterm="FOB", customer_role="SELLER")
+    again = start(world, incoterm="FOB", customer_role="SELLER", pickup_address=blank)
+    assert again["quote_request_id"] == created["quote_request_id"] and again["already_existed"] is True
+    assert _request_row(world, again).pickup_address is None
+
+
+def test_buyer_fob_stores_address_but_does_not_print_it(sourcing_world):
+    world = sourcing_world
+    result = start(world, incoterm="FOB", customer_role="BUYER", pickup_address=ADDRESS)
+    assert _request_row(world, result).pickup_address == ADDRESS
+    for rfq in rfqs_of(world, result):
+        assert ADDRESS not in rfq.body and PICKUP_LINE not in rfq.body.splitlines()
+
+
+def test_buyer_exw_prints_address(sourcing_world):
+    world = sourcing_world
+    result = start(world, incoterm="EXW", customer_role="BUYER", pickup_address=ADDRESS)
+    for rfq in rfqs_of(world, result):
+        assert f"Pickup address: {ADDRESS}" in rfq.body.splitlines() and PICKUP_LINE in rfq.body.splitlines()
+
+
+def test_seller_exw_with_address_still_not_required(sourcing_world):
+    from sourcing.exceptions import RFQNotRequired
+    world = sourcing_world
+    with pytest.raises(RFQNotRequired):
+        start(world, incoterm="EXW", customer_role="SELLER", pickup_address=ADDRESS)
+    assert counts(world.session) == (0, 0)
+
+
+def test_same_address_different_case_reuses_open_request(sourcing_world):
+    world = sourcing_world
+    created = start(world, incoterm="FOB", customer_role="SELLER", pickup_address=ADDRESS)
+    again = start(world, incoterm="FOB", customer_role="SELLER", pickup_address="  " + ADDRESS.upper().replace(" ", "\n", 1))
+    assert again["quote_request_id"] == created["quote_request_id"] and again["already_existed"] is True
+    assert counts(world.session) == (1, 2)
+
+
+@pytest.mark.parametrize("first,second", [
+    ({"pickup_address": ADDRESS}, {"pickup_address": "Another street 7, Mersin"}),
+    ({}, {"pickup_address": ADDRESS}),
+])
+def test_different_pickup_address_creates_a_new_request(sourcing_world, first, second):
+    world = sourcing_world
+    created = start(world, incoterm="FOB", customer_role="SELLER", **first)
+    again = start(world, incoterm="FOB", customer_role="SELLER", **second)
+    assert again["quote_request_id"] != created["quote_request_id"] and again["already_existed"] is False
+    assert counts(world.session) == (2, 4)
+
+
+def _start_model(**changes):
+    from sourcing.models import StartSourcing
+    values = {"origin_location_id": UUID(int=1), "destination_location_id": UUID(int=2),
+              "equipment_type_id": UUID(int=3), "container_count": 1, "effective_date": "2026-11-20",
+              "requested_currency": "USD", "dangerous_goods": False, "incoterm": "FOB", "commodity": "Textiles"}
+    values.update(changes)
+    return StartSourcing.model_validate(values)
+
+
+def test_fingerprint_without_address_keeps_v4_payload():
+    import json
+    from hashlib import sha256
+    request = _start_model()
+    v4_payload = {"customer_role": "SELLER", "mode": "OCEAN_FCL", "customer_id": None,
+                  "origin_location_id": str(UUID(int=1)), "destination_location_id": str(UUID(int=2)),
+                  "equipment_type_id": str(UUID(int=3)), "container_count": 1, "effective_date": "2026-11-20",
+                  "requested_currency": "USD", "dangerous_goods": False, "incoterm": "FOB", "commodity": "textiles",
+                  "gross_weight_kg": None}
+    expected = sha256(json.dumps(v4_payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert service.request_fingerprint(request, "SELLER") == expected
+    assert service.request_fingerprint(_start_model(pickup_address="  \n "), "SELLER") == expected
+    with_address = _start_model(pickup_address="Street 1")
+    assert service.request_fingerprint(with_address, "SELLER") != expected
+    assert service.request_fingerprint(with_address, "SELLER") == \
+        service.request_fingerprint(_start_model(pickup_address="STREET\n1"), "SELLER")
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("  a\nb\tc  ", "a b c"), ("", None), ("   ", None), (None, None), ("x" * 500, "x" * 500),
+    ("x" * 498 + "\n\n\n", "x" * 498),
+])
+def test_start_model_normalizes_pickup_address(value, expected):
+    assert _start_model(pickup_address=value).pickup_address == expected
+
+
+@pytest.mark.parametrize("value", ["x" * 501, 123, ["Street"]])
+def test_start_model_rejects_invalid_pickup_address(value):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        _start_model(pickup_address=value)
+
+
+def test_pickup_address_is_tenant_isolated(sourcing_world):
+    world = sourcing_world
+    other = world.new_tenant("other-pickup")
+    world.carrier(other, "Other Pickup Carrier", capabilities=[{"origin_country_code": "TR", "destination_country_code": "CN"}])
+    mine = start(world, incoterm="FOB", customer_role="SELLER", pickup_address=ADDRESS)
+    theirs = service.start_sourcing(world.session, other, world.request(incoterm="FOB", customer_role="SELLER",
+                                                                         pickup_address=ADDRESS), now=FIXED_NOW)
+    assert theirs["quote_request_id"] != mine["quote_request_id"] and theirs["already_existed"] is False
+    with pytest.raises(SourcingNotFound):
+        service.get_request_detail(world.session, world.tenant_id, UUID(theirs["quote_request_id"]))
+    with pytest.raises(SourcingNotFound):
+        service.get_request_detail(world.session, other, UUID(mine["quote_request_id"]))

@@ -87,3 +87,23 @@ describe("buildSourcingRequest customer_role", () => {
     expect(buildSourcingRequest(input)).not.toHaveProperty("customer_role");
   });
 });
+
+describe("buildSourcingRequest pickup_address", () => {
+  const input = {
+    origin_location_id: "origin", destination_location_id: "dest", equipment_type_id: "equip",
+    container_count: 2, effective_date: "2026-10-15", requested_currency: "USD", dangerous_goods: false, incoterm: "FOB",
+  };
+
+  it("trims a provided address and omits a blank or missing one", () => {
+    expect(buildSourcingRequest({ ...input, pickup_address: "  Street 1, Mersin  " }).pickup_address).toBe("Street 1, Mersin");
+    for (const pickup_address of [null, undefined, "", "   ", "\n\t"]) {
+      expect(buildSourcingRequest({ ...input, pickup_address })).not.toHaveProperty("pickup_address");
+    }
+    expect(buildSourcingRequest(input)).not.toHaveProperty("pickup_address");
+  });
+
+  it("ignores a non-string address", () => {
+    const body = buildSourcingRequest({ ...input, pickup_address: 42 } as unknown as typeof input);
+    expect(body).not.toHaveProperty("pickup_address");
+  });
+});

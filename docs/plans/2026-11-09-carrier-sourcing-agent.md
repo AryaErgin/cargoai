@@ -1374,7 +1374,7 @@ P2-B0 (added 2026-12-10, see 18.21) goes first; P2-B1 and P2-F1 do not depend on
 - `quote_requests.pickup_address` (nullable, single line, max 500) via migration `0008_pickup_address`;
   `StartSourcing.pickup_address`; part of the fingerprint; review form field "Pickup address (optional)"
   with the same "no customer names" hint as commodity. Phase 2a reply tables therefore move to **0009**.
-- RFQ shows `Pickup address: ...` when set. SELLER + FCA/FOB adds the `PICKUP` component/line only when a
+- RFQ shows `Pickup address: ...` only when set AND the scope requests PICKUP (data minimisation). SELLER + FCA/FOB adds the `PICKUP` component/line only when a
   pickup address is present; BUYER + EXW keeps PICKUP always (unchanged).
 - DDP (SELLER): destination line becomes "Destination local charges and import customs clearance service
   fee (import duties, taxes and government fees excluded)".

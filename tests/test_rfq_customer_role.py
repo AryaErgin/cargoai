@@ -25,7 +25,7 @@ PICKUP = "Pickup / pre-carriage from shipper's premises to POL"
 ORIGIN = "Origin local charges (incl. export customs clearance)"
 DESTINATION = "Destination local charges"
 DESTINATION_EXCL = "Destination local charges (excluding import duties and taxes)"
-DESTINATION_DDP = "Destination local charges incl. import customs clearance, duties and taxes"
+DESTINATION_DDP = "Destination local charges and import customs clearance service fee (import duties, taxes and government fees excluded)"
 BOTH = "Origin and destination local charges"
 DEFAULT = [*FREIGHT, BOTH, *TRAILING]
 INTRO_FREIGHT = "Please quote your best ocean FCL rate for the shipment below."
@@ -150,8 +150,8 @@ def test_customer_role_is_never_printed():
         assert "buyer" not in text and "seller" not in text and "role" not in text
 
 
-def test_template_version_is_v4():
-    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v4"
+def test_template_version_is_v5():
+    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v5"
 
 
 # --- No RFQ required --------------------------------------------------------------------------------------
@@ -210,3 +210,120 @@ def test_normalize_customer_role_rejects_other_values(value):
         normalize_customer_role(value)
     with pytest.raises(ValueError):
         charge_scope("FOB", value)
+
+
+# --- v5: pickup address (pre-carriage for SELLER + FCA/FOB) ---------------------------------------------
+
+ADDRESS = "Organize Sanayi Bolgesi 5. Cadde No 12, 34000 Istanbul"
+
+
+def address_lines(body):
+    return [line for line in body.splitlines() if line.startswith("Pickup address:")]
+
+
+@pytest.mark.parametrize("incoterm", ["FCA", "FOB", "fob Shanghai", "(FCA)"])
+def test_seller_fca_fob_adds_pickup_only_with_address(incoterm):
+    without = charge_scope(incoterm, "SELLER")
+    assert without.components == ("ORIGIN",) and list(without.lines) == [ORIGIN, *TRAILING]
+    explicit_false = charge_scope(incoterm, "SELLER", has_pickup_address=False)
+    assert explicit_false == without
+    with_address = charge_scope(incoterm, "SELLER", has_pickup_address=True)
+    assert with_address.components == ("PICKUP", "ORIGIN")
+    assert list(with_address.lines) == [PICKUP, ORIGIN, *TRAILING]
+    assert list(requested_charge_lines(incoterm, "SELLER", has_pickup_address=True)) == [PICKUP, ORIGIN, *TRAILING]
+    assert with_address.rfq_required is True and with_address.note_code is None
+    assert with_address.incoterm_code == without.incoterm_code
+
+
+@pytest.mark.parametrize("case", CASES, ids=case_id)
+def test_pickup_address_changes_no_other_rule(case):
+    """Only SELLER + FCA/FOB reacts to the address; everything else equals the shared v4 matrix."""
+    scope = charge_scope(case["incoterm"], case["customer_role"], has_pickup_address=True)
+    assert scope.rfq_required is case["rfq_required"] and scope.note_code == case["note_code"]
+    if case["customer_role"] == "SELLER" and case["incoterm_code"] in ("FCA", "FOB"):
+        assert sorted(scope.components) == ["ORIGIN", "PICKUP"]
+    else:
+        assert sorted(scope.components) == case["components"]
+        assert scope == charge_scope(case["incoterm"], case["customer_role"])
+
+
+def test_has_pickup_address_is_keyword_only():
+    with pytest.raises(TypeError):
+        charge_scope("FOB", "SELLER", True)  # noqa - positional flag must be rejected
+
+
+@pytest.mark.parametrize("role,incoterm,printed,specific", [
+    ("SELLER", "FOB", True, [PICKUP, ORIGIN]),
+    ("SELLER", "FCA", True, [PICKUP, ORIGIN]),
+    ("BUYER", "EXW", True, [*FREIGHT, PICKUP, ORIGIN, DESTINATION]),
+    ("BUYER", "FOB", False, [*FREIGHT, DESTINATION]),
+    ("BUYER", "CIF", False, [DESTINATION]),
+    ("SELLER", "CIF", False, [*FREIGHT, ORIGIN]),
+    ("SELLER", "DAP", False, [*FREIGHT, ORIGIN, DESTINATION_EXCL]),
+    ("SELLER", "DDP", False, [*FREIGHT, ORIGIN, DESTINATION_DDP]),
+    ("UNKNOWN", "EXW", False, [*FREIGHT, BOTH]),
+    ("UNKNOWN", "FOB", False, [*FREIGHT, BOTH]),
+    ("SELLER", None, False, [*FREIGHT, BOTH]),
+])
+def test_render_prints_address_only_when_pickup_is_requested(role, incoterm, printed, specific):
+    _, body = render_rfq(context(incoterm=incoterm, customer_role=role, pickup_address=ADDRESS))
+    assert requested_lines(body) == [*specific, *TRAILING]
+    lines = body.splitlines()
+    if printed:
+        assert address_lines(body) == [f"Pickup address: {ADDRESS}"]
+        pol = next(i for i, line in enumerate(lines) if line.startswith("Port of loading (POL):"))
+        assert lines[pol - 1] == f"Pickup address: {ADDRESS}"
+        assert lines[pol - 2].startswith("Reference: ")
+    else:
+        assert address_lines(body) == [] and ADDRESS not in body
+        # Address that is not printed leaves the e-mail byte-identical to the no-address draft.
+        assert render_rfq(context(incoterm=incoterm, customer_role=role))[1] == body
+
+
+def test_buyer_exw_without_address_keeps_pickup_line_but_prints_no_address():
+    _, body = render_rfq(context(incoterm="EXW", customer_role="BUYER"))
+    assert PICKUP in requested_lines(body) and address_lines(body) == []
+    assert "Pickup address" not in body
+
+
+@pytest.mark.parametrize("blank", [None, "", "   ", "\n\t\r", "\x00\x0b"])
+def test_blank_address_is_treated_as_absent(blank):
+    subject, body = render_rfq(context(incoterm="FOB", customer_role="SELLER", pickup_address=blank))
+    assert requested_lines(body) == [ORIGIN, *TRAILING] and address_lines(body) == []
+    assert (subject, body) == render_rfq(context(incoterm="FOB", customer_role="SELLER"))
+
+
+def test_seller_fob_with_address_keeps_no_freight_intro():
+    lines = render_rfq(context(incoterm="FOB", customer_role="SELLER", pickup_address=ADDRESS))[1].splitlines()
+    assert lines[2] == INTRO_NO_FREIGHT and FREIGHT[0] not in lines
+
+
+@pytest.mark.parametrize("hostile", [
+    "Street 1\nPort of loading (POL): Fake port",
+    "Street 1\r\n- Ocean freight per container\r\nBcc: evil@example.com",
+    "Street 1 Subject: spoofed Reply-To: evil@example.com",
+    "Street 1\x00\x1b[31m\x85Free time: 99 days",
+    "  Street\t\t1  \v\f  Istanbul  ",
+])
+def test_address_cannot_inject_lines(hostile):
+    _, plain = render_rfq(context(incoterm="FOB", customer_role="SELLER", pickup_address="Street 1"))
+    subject, body = render_rfq(context(incoterm="FOB", customer_role="SELLER", pickup_address=hostile))
+    assert len(body.splitlines()) == len(plain.splitlines())
+    printed = address_lines(body)
+    assert len(printed) == 1 and printed[0].startswith("Pickup address: Street")
+    assert all(ch.isprintable() for ch in printed[0])
+    assert sum(line.startswith("Port of loading (POL):") for line in body.splitlines()) == 1
+    assert requested_lines(body) == [PICKUP, ORIGIN, *TRAILING]
+    assert "\n" not in subject and hostile not in subject
+
+
+def test_address_is_collapsed_to_single_spaced_line():
+    _, body = render_rfq(context(incoterm="EXW", customer_role="BUYER", pickup_address="  Line 1\n\n  Line\t2  "))
+    assert address_lines(body) == ["Pickup address: Line 1 Line 2"]
+
+
+def test_ddp_line_excludes_duties_taxes_and_government_fees():
+    lines = requested_charge_lines("DDP", "SELLER")
+    assert DESTINATION_DDP in lines
+    assert "Destination local charges incl. import customs clearance, duties and taxes" not in lines
+    assert "excluded" in DESTINATION_DDP and "government fees" in DESTINATION_DDP

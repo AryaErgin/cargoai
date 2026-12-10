@@ -9,7 +9,7 @@ from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 import re
 
-TEMPLATE_VERSION = "rfq_ocean_fcl_en_v4"
+TEMPLATE_VERSION = "rfq_ocean_fcl_en_v5"
 NOT_SPECIFIED = "Not specified"
 # Optional cargo facts the customer may not know yet; the draft is still created (v2).
 TO_BE_ADVISED = "To be advised"
@@ -37,6 +37,8 @@ class RFQContext:
     sender_phone: str | None = None
     # BUYER/SELLER/UNKNOWN (v4). Never printed in the e-mail; it only selects the requested charge lines.
     customer_role: str | None = None
+    # Shipper pickup address (v5). Printed only when the scope requests pre-carriage (PICKUP).
+    pickup_address: str | None = None
 
 
 def single_line(value):
@@ -80,8 +82,10 @@ def format_gross_weight(total, container_count):
 # the incoterm this decides which legs the customer pays, hence which charges carriers are asked to quote:
 #   BUYER : EXW -> pickup + origin + freight + destination; FCA/FOB -> freight + destination;
 #           C-terms -> destination only (freight paid by the seller); D-terms -> no carrier RFQ needed.
-#   SELLER: EXW -> no carrier RFQ needed; FCA/FOB -> origin only; C-terms -> origin + freight;
-#           DAP/DPU -> origin + freight + destination (excl. import duties/taxes); DDP -> everything.
+#   SELLER: EXW -> no carrier RFQ needed; FCA/FOB -> origin only, plus pickup / pre-carriage when the request
+#           has a pickup address (v5); C-terms -> origin + freight; DAP/DPU -> origin + freight + destination
+#           (excl. import duties/taxes); DDP -> origin + freight + destination incl. the customs clearance
+#           service fee only (duties, taxes and government fees excluded, v5).
 #   UNKNOWN role, or no/ambiguous/other incoterm (FAS, DAT, ...) -> conservative default: both sides.
 CUSTOMER_ROLES = ("BUYER", "SELLER", "UNKNOWN")
 PICKUP, ORIGIN, FREIGHT, DESTINATION = "PICKUP", "ORIGIN", "FREIGHT", "DESTINATION"
@@ -92,7 +96,8 @@ PICKUP_LINE = "Pickup / pre-carriage from shipper's premises to POL"
 ORIGIN_LINE = "Origin local charges (incl. export customs clearance)"
 DESTINATION_LINE = "Destination local charges"
 DESTINATION_EXCL_DUTIES_LINE = "Destination local charges (excluding import duties and taxes)"
-DESTINATION_DDP_LINE = "Destination local charges incl. import customs clearance, duties and taxes"
+DESTINATION_DDP_LINE = ("Destination local charges and import customs clearance service fee "
+                        "(import duties, taxes and government fees excluded)")
 DEFAULT_CHARGE_LINES = ("Origin and destination local charges",)
 TRAILING_LINES = ("Currency", "Rate validity (from / to)", "Transit time", "Free time")
 
@@ -141,7 +146,7 @@ def normalize_customer_role(role):
     return text
 
 
-def charge_scope(incoterm, customer_role=None) -> ChargeScope:
+def charge_scope(incoterm, customer_role=None, *, has_pickup_address=False) -> ChargeScope:
     role = normalize_customer_role(customer_role)
     code = incoterm_code(incoterm)
     if role == "BUYER":
@@ -163,7 +168,7 @@ def charge_scope(incoterm, customer_role=None) -> ChargeScope:
                                  "Under EXW the buyer collects the goods and arranges all carriage; "
                                  "no carrier RFQ is needed for the seller.")
         if code in ("FCA", "FOB"):
-            return _scope(code, role, (ORIGIN,))
+            return _scope(code, role, (PICKUP, ORIGIN) if has_pickup_address else (ORIGIN,))
         if code in C_TERMS:
             return _scope(code, role, (FREIGHT, ORIGIN))
         if code in ("DAP", "DPU"):
@@ -186,8 +191,8 @@ def incoterm_code(incoterm):
     return codes.pop() if len(codes) == 1 else None
 
 
-def requested_charge_lines(incoterm, customer_role=None):
-    return charge_scope(incoterm, customer_role).lines
+def requested_charge_lines(incoterm, customer_role=None, *, has_pickup_address=False):
+    return charge_scope(incoterm, customer_role, has_pickup_address=has_pickup_address).lines
 
 
 def signature_lines(context):
@@ -212,7 +217,8 @@ def render_rfq(context: RFQContext) -> tuple[str, str]:
         raise ValueError("Dangerous-goods shipments are not sourced in V1")
     if context.response_due_at.tzinfo is None:
         raise ValueError("response_due_at must be timezone-aware")
-    scope = charge_scope(context.incoterm, context.customer_role)
+    pickup_address = single_line(context.pickup_address)
+    scope = charge_scope(context.incoterm, context.customer_role, has_pickup_address=pickup_address is not None)
     if not scope.rfq_required:
         raise ValueError(scope.note)
     intro = ("Please quote your best ocean FCL rate for the shipment below." if FREIGHT in scope.components
@@ -228,6 +234,7 @@ def render_rfq(context: RFQContext) -> tuple[str, str]:
         intro,
         "",
         f"Reference: {context.reference_code}",
+        *([f"Pickup address: {pickup_address}"] if pickup_address and PICKUP in scope.components else []),
         f"Port of loading (POL): {origin}",
         f"Port of discharge (POD): {destination}",
         f"Equipment: {equipment}",

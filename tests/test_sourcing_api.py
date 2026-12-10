@@ -245,3 +245,36 @@ def test_lookups_return_tenant_default_customer_role(sourcing_world, sourcing_en
     world.session.commit()
     body = client.get("/quote/lookups").json()
     assert body["default_customer_role"] == "BUYER" and "tenant_type" not in body
+
+
+# --- v5: pickup address --------------------------------------------------------------------------------
+
+ADDRESS = "Organize Sanayi Bolgesi 5. Cadde No 12, Mersin"
+
+
+@pytest.mark.parametrize("address", [ADDRESS, "x" * 500, "  Street 1\nMersin  ", "", "   ", None])
+def test_pickup_address_accepted_and_not_echoed(sourcing_world, client, address):
+    body = {**payload(sourcing_world, incoterm="FOB", customer_role="SELLER"), "pickup_address": address}
+    response = client.post("/sourcing/requests", json=body)
+    assert response.status_code == 200, response.text
+    assert set(response.json()) == START_KEYS
+    status = client.get(f"/sourcing/requests/{response.json()['quote_request_id']}")
+    assert status.status_code == 200 and set(status.json()) == STATUS_KEYS
+    for text in (response.text, status.text):
+        assert "pickup" not in text.lower() and "Mersin" not in text and "Street" not in text and "xxxxx" not in text
+
+
+def test_pickup_address_too_long_is_422_without_writes(sourcing_world, client):
+    body = {**payload(sourcing_world, incoterm="FOB", customer_role="SELLER"), "pickup_address": "x" * 501}
+    response = client.post("/sourcing/requests", json=body)
+    assert response.status_code == 422
+    # Note: FastAPI's default 422 body echoes the caller's own input (same as for commodity); no supplier data.
+    assert "string_too_long" in response.text
+    with sourcing_world.session.begin_nested():
+        assert sourcing_world.session.scalar(select(CarrierRFQ.id).limit(1)) is None
+
+
+@pytest.mark.parametrize("address", [123, True, ["Street 1"], {"street": "1"}])
+def test_pickup_address_wrong_type_is_422(sourcing_world, client, address):
+    body = {**payload(sourcing_world), "pickup_address": address}
+    assert client.post("/sourcing/requests", json=body).status_code == 422

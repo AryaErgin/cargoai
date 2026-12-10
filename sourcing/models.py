@@ -25,6 +25,8 @@ class StartSourcing(BaseModel):
     incoterm: str | None = Field(default=None, max_length=50)
     customer_id: UUID | None = None
     commodity: str | None = Field(default=None, max_length=255)
+    # Optional shipper pickup address (single line); requests pre-carriage for SELLER + FCA/FOB (v5).
+    pickup_address: str | None = Field(default=None, max_length=500)
     gross_weight_kg: Decimal | None = None
     # BUYER/SELLER/UNKNOWN; omitted -> the tenant's default_customer_role (UNKNOWN when unset).
     customer_role: Literal["BUYER", "SELLER", "UNKNOWN"] | None = None
@@ -50,7 +52,7 @@ class StartSourcing(BaseModel):
         value = single_line(value) if isinstance(value, str) else value
         return value.upper() if isinstance(value, str) else value
 
-    @field_validator("commodity", mode="before")
+    @field_validator("commodity", "pickup_address", mode="before")
     @classmethod
     def normalize_commodity(cls, value):
         return single_line(value) if isinstance(value, str) else value

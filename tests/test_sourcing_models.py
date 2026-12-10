@@ -364,3 +364,73 @@ def test_postgresql_offline_migration_0007():
     for name in ("ck_tenants_tenant_type", "ck_tenants_customer_role", "ck_quote_requests_customer_role"):
         assert name in sql
     assert "DEFAULT 'FORWARDER'" in sql and "DEFAULT 'UNKNOWN'" in sql
+
+
+# --- v5: migration 0008 (quote_requests.pickup_address) ------------------------------------------------
+
+def test_migration_0008_round_trip_keeps_data(sourcing_world, sourcing_engine):
+    from sqlalchemy import text
+    world = sourcing_world
+    request = quote_request(world, world.tenant_id, sourcing_status="RFQ_DRAFTED", request_fingerprint="d" * 64,
+                            customer_role="SELLER", commodity="Textiles", pickup_address="Street 1, Mersin")
+    world.session.commit()
+    world.session.close()
+    with sourcing_engine.begin() as connection:
+        config_ = migration_config(connection)
+        column = _columns(connection, "quote_requests")["pickup_address"]
+        assert column["nullable"] is True and getattr(column["type"], "length", None) == 500
+        command.downgrade(config_, "0007_customer_role")
+        assert "pickup_address" not in _columns(connection, "quote_requests")
+        # Everything else on the row survives the drop (no table rebuild / FK cascade).
+        assert connection.execute(text("SELECT customer_role, commodity, request_fingerprint FROM quote_requests "
+                                       "WHERE id = :id"), {"id": request.id.hex}).all() == [("SELLER", "Textiles", "d" * 64)]
+        command.upgrade(config_, "head")
+        column = _columns(connection, "quote_requests")["pickup_address"]
+        assert column["nullable"] is True and getattr(column["type"], "length", None) == 500
+        assert connection.execute(text("SELECT pickup_address, customer_role FROM quote_requests WHERE id = :id"),
+                                  {"id": request.id.hex}).all() == [(None, "SELLER")]
+        checks = {c["name"] for c in inspect(connection).get_check_constraints("quote_requests")}
+        assert "ck_quote_requests_customer_role" in checks  # 0007 constraints untouched by 0008
+
+
+def test_migration_0008_downgrade_keeps_rfq_children(sourcing_world, sourcing_engine):
+    """quote_requests has FK children; the plain DROP COLUMN must not delete them."""
+    from sqlalchemy import text
+    from sourcing import service
+    world = sourcing_world
+    service.start_sourcing(world.session, world.tenant_id, world.request(incoterm="FOB", customer_role="SELLER",
+                                                                         pickup_address="Street 1"), now=FIXED_NOW)
+    world.session.commit()
+    world.session.close()
+    with sourcing_engine.begin() as connection:
+        before = connection.execute(text("SELECT count(*) FROM carrier_rfqs")).scalar()
+        assert before == 2
+        config_ = migration_config(connection)
+        command.downgrade(config_, "0007_customer_role")
+        assert connection.execute(text("SELECT count(*) FROM carrier_rfqs")).scalar() == before
+        command.upgrade(config_, "head")
+        assert connection.execute(text("SELECT count(*) FROM carrier_rfqs")).scalar() == before
+
+
+def test_migration_0008_revision_chain():
+    from alembic.script import ScriptDirectory
+    script = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = script.get_revision("0008_pickup_address")
+    assert revision.down_revision == "0007_customer_role"
+    assert script.get_heads() == ["0008_pickup_address"]
+
+
+def test_postgresql_offline_migration_0008():
+    from io import StringIO
+    output = StringIO()
+    config_ = Config("alembic.ini", output_buffer=output)
+    config_.attributes["database_url"] = "postgresql+psycopg://localhost/cargoai"
+    command.upgrade(config_, "0007_customer_role:0008_pickup_address", sql=True)
+    sql = " ".join(output.getvalue().split())
+    assert "ALTER TABLE quote_requests ADD COLUMN pickup_address VARCHAR(500)" in sql
+    assert "NOT NULL" not in sql.split("ADD COLUMN pickup_address", 1)[1].split(";", 1)[0]
+    down = StringIO()
+    config_ = Config("alembic.ini", output_buffer=down)
+    config_.attributes["database_url"] = "postgresql+psycopg://localhost/cargoai"
+    command.downgrade(config_, "0008_pickup_address:0007_customer_role", sql=True)
+    assert "ALTER TABLE quote_requests DROP COLUMN pickup_address" in " ".join(down.getvalue().split())

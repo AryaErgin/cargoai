@@ -63,6 +63,7 @@ export type SourcingRequestBody = {
   commodity?: string;
   gross_weight_kg?: string;
   customer_role?: CustomerRole;
+  pickup_address?: string;
 };
 
 export type SourcingStartResult = {
@@ -87,7 +88,7 @@ type SourcingInput = {
   origin_location_id: string; destination_location_id: string; equipment_type_id: string;
   container_count: number; effective_date: string; requested_currency: string; dangerous_goods: boolean;
   incoterm?: string | null; customer_id?: string | null; commodity?: string | null; gross_weight_kg?: string | null;
-  customer_role?: string | null;
+  customer_role?: string | null; pickup_address?: string | null;
 };
 
 const unexpected = () => new Error("The sourcing API returned an unexpected response.");
@@ -168,7 +169,7 @@ export function buildSourcingRequest(input: SourcingInput): SourcingRequestBody 
     requested_currency: input.requested_currency,
     dangerous_goods: false,
   };
-  for (const key of ["incoterm", "customer_id", "commodity", "gross_weight_kg"] as const) {
+  for (const key of ["incoterm", "customer_id", "commodity", "gross_weight_kg", "pickup_address"] as const) {
     const value = input[key];
     if (typeof value === "string" && value.trim()) body[key] = value.trim();
   }

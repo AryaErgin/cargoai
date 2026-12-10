@@ -16,6 +16,8 @@ type Shipment = {
   commodity: string; gross_weight_kg: string;
   // BUYER/SELLER/UNKNOWN; with the incoterm it decides which charges carriers are asked for.
   customer_role: string;
+  // Sourcing-only: shared with carriers when pre-carriage is requested (e.g. SELLER + FCA/FOB).
+  pickup_address: string;
 };
 
 function initialWeight(value: unknown): string {
@@ -33,6 +35,9 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
     commodity: typeof extracted.commodity === "string" ? extracted.commodity.trim() : "",
     gross_weight_kg: initialWeight(extracted.gross_weight_kg),
     customer_role: "UNKNOWN",
+    // Never prefilled from parser output: an LLM-extracted place could silently add pre-carriage to the
+    // carrier RFQ and share unreviewed text with carriers. The operator types it deliberately.
+    pickup_address: "",
   });
   const [lookups, setLookups] = useState<Lookups | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -111,7 +116,8 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
     }
     const submittedRevision = ++revision.current;
     setLoading(true);
-    const { commodity, gross_weight_kg: grossWeight, customer_role: customerRole, ...pricingFields } = shipment;
+    const { commodity, gross_weight_kg: grossWeight, customer_role: customerRole,
+      pickup_address: pickupAddress, ...pricingFields } = shipment;
     const payload = {
       ...pricingFields, container_count: Number(shipment.container_count), dangerous_goods: shipment.dangerous_goods === "true",
       customer_id: shipment.customer_id || null, incoterm: shipment.incoterm || null,
@@ -130,7 +136,8 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
         const notice = chargeScopeNotice(payload.incoterm, role);
         setSourcing({
           revision: submittedRevision,
-          request: buildSourcingRequest({ ...payload, commodity, gross_weight_kg: invalidWeight ? null : grossWeight, customer_role: role }),
+          request: buildSourcingRequest({ ...payload, commodity, gross_weight_kg: invalidWeight ? null : grossWeight, customer_role: role,
+            pickup_address: pickupAddress }),
           blockedReason: invalidWeight ? "Correct the gross weight before requesting carrier rates."
             : notice?.kind === "rfq_not_required" ? notice.message : null,
         });
@@ -182,6 +189,11 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
           <label>Commodity (optional)<input maxLength={255} value={shipment.commodity} aria-describedby="commodity-hint"
             onChange={event => edit("commodity", event.target.value)} /></label>
           <span id="commodity-hint" className="input-hint">Shared with carriers in RFQs. Do not include customer names.</span>
+        </div>
+        <div className="review-field">
+          <label>Pickup address (optional)<input maxLength={500} value={shipment.pickup_address} aria-describedby="pickup-hint"
+            onChange={event => edit("pickup_address", event.target.value)} /></label>
+          <span id="pickup-hint" className="input-hint">Shared with carriers when pickup / pre-carriage is requested. Do not include customer names.</span>
         </div>
         <div className="review-field">
           <label>Gross weight (kg, optional)<input inputMode="decimal" value={shipment.gross_weight_kg}

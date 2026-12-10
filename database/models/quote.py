@@ -31,6 +31,8 @@ class QuoteRequest(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     # BUYER/SELLER/UNKNOWN; NULL only on legacy rows created before migration 0007.
     customer_role: Mapped[str | None] = mapped_column(CUSTOMER_ROLE)
     commodity: Mapped[str | None] = mapped_column(String(255))
+    # Shipper's pickup address (single line); shared with carriers only when pre-carriage is requested.
+    pickup_address: Mapped[str | None] = mapped_column(String(500))
     gross_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
     sourcing_status: Mapped[str] = mapped_column(SOURCING_STATUS, default="NONE", server_default="NONE")
     request_fingerprint: Mapped[str | None] = mapped_column(String(64))
