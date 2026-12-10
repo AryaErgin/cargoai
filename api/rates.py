@@ -15,7 +15,7 @@ router = APIRouter(prefix="/admin/rates", tags=["Internal development: rate mana
 
 def execute(function, tenant_id, *args, **kwargs):
     try:
-        with session_scope(get_engine()) as session:
+        with session_scope(get_engine(), tenant_id) as session:
             return function(session, tenant_id, *args, **kwargs)
     except RateManagementError as error:
         raise HTTPException(status_code=error.http_status,

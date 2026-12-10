@@ -117,7 +117,7 @@ describe("CargoAI public alpha page", () => {
     vi.mocked(fetch).mockResolvedValue(
       jsonResponse({
         type: "spot_rfq",
-        result: { origin: "Shanghai", dangerous_goods: false, unsupported_equipment: false },
+        result: { origin: "Shanghai", dangerous_goods: false, unsupported_equipment: false, gtip: "010121000000" },
       }),
     );
     render(<Home />);
@@ -127,6 +127,7 @@ describe("CargoAI public alpha page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Extract RFQ" }));
     await screen.findByText("Shanghai");
 
+    expect(screen.getByText("010121000000")).toBeTruthy();
     for (const label of [
       "Origin",
       "Destination",

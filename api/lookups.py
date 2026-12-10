@@ -16,7 +16,7 @@ router = APIRouter(prefix="/quote/lookups")
 @contextmanager
 def lookup_session(tenant_id):
     try:
-        with session_scope(get_engine()) as session:
+        with session_scope(get_engine(), tenant_id) as session:
             tenant = session.get(Tenant, tenant_id)
             if tenant is None or not tenant.is_active or tenant.slug != "demo-forwarder":
                 raise HTTPException(403, "Configured tenant must be the active synthetic demo-forwarder")

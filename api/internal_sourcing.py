@@ -3,11 +3,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.orm import sessionmaker
 
 from api.access import internal_operator_access
 from database.models import Tenant
-from database.session import get_engine, session_scope
+from database.session import get_engine, session_scope, tenant_session_factory
 from sourcing import config, operator_views, replies, service
 from sourcing.exceptions import SourcingError
 from sourcing.models import RFQDraftUpdate, MarkSent
@@ -50,7 +49,7 @@ def _http_error(error):
 
 def execute(function, tenant_id, *args, **kwargs):
     try:
-        with session_scope(get_engine()) as session:
+        with session_scope(get_engine(), tenant_id) as session:
             tenant = session.get(Tenant, tenant_id)
             if tenant is None or not tenant.is_active or tenant.slug != "demo-forwarder":
                 raise HTTPException(403, "Configured tenant must be the active synthetic demo-forwarder")
@@ -168,7 +167,7 @@ def extract(quote_id: UUID, body: Extract = Extract(), tenant_id: UUID = operato
     from sourcing.extraction import run_extraction
     execute(operator_views.quote_detail, tenant_id, quote_id)
     try:
-        run_extraction(sessionmaker(get_engine()), tenant_id, quote_id, extractor,
+        run_extraction(tenant_session_factory(get_engine(), tenant_id), tenant_id, quote_id, extractor,
                        replace_reviewed=body.replace_reviewed, channel="API")
     except SourcingError as error:
         raise _http_error(error) from None

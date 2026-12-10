@@ -20,7 +20,7 @@ from pathlib import Path
 import sys
 from uuid import UUID
 
-from database.session import get_engine, session_scope
+from database.session import get_engine, session_scope, tenant_session_factory
 from database.repositories import tenant_repository
 from sourcing import config, review_cli, service
 from sourcing.exceptions import SourcingError
@@ -129,12 +129,11 @@ def main(argv=None, *, engine=None, stdout=None, stderr=None, extractor=None):
         tenant_id = _tenant(args)
         engine = engine if engine is not None else get_engine()
         if args.command == "extract":
-            from sqlalchemy.orm import sessionmaker
             from sourcing.extraction import run_extraction
-            result = run_extraction(sessionmaker(engine), tenant_id, args.quote_id, extractor,
+            result = run_extraction(tenant_session_factory(engine, tenant_id), tenant_id, args.quote_id, extractor,
                                     replace_reviewed=args.replace_reviewed)
         else:
-            with session_scope(engine) as session:
+            with session_scope(engine, tenant_id) as session:
                 result = _run(session, tenant_id, args)
     except SourcingError as error:
         print(f"error: {error.code}: {error}", file=stderr)

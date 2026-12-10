@@ -6,7 +6,7 @@ Business rows carry tenant_id. Composite tenant/id foreign keys prevent referenc
 
 Repositories require an explicit tenant UUID for every business operation. There is no unscoped business listing and no CRUD API. Service methods flush but callers own commit/rollback. Candidate lookup includes group membership and inclusive validity windows, but does not rank, convert currency, or calculate prices.
 
-Rate updates create a new sheet version and copied rate/charge snapshots with new UUIDs. Persisted sheet/rate/charge objects cannot be changed or deleted through ORM sessions. Draft population remains possible through new inserts. Foreign keys use restrictive deletion to preserve quote provenance. Direct SQL is privileged infrastructure access, not a tenant-facing interface; authentication/RLS policy selection is deferred until an authenticated tenant context exists.
+Rate updates create a new sheet version and copied rate/charge snapshots with new UUIDs. Persisted sheet/rate/charge objects cannot be changed or deleted through ORM sessions. Draft population remains possible through new inserts. Foreign keys use restrictive deletion to preserve quote provenance. Pilot PostgreSQL databases use a restricted application login and transaction-local tenant context. [Pilot provisioning and grants](pilot-postgres-rls.md)
 
 Alembic's initial migration is a frozen table definition, independent of later model changes. SQLite migration round-trips, PostgreSQL offline DDL, and metadata drift checks are tested. Database health initializes lazily and exposes only connection status. Demo seed is explicit, repeatable, and clearly marked synthetic.
 

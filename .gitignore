@@ -10,4 +10,5 @@ cargoai.db
 .pytest_cache/
 backend.log
 evaluation/carrier_replies/candidates/
+.sales-demo/
 *.log

@@ -3,11 +3,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field
-from sqlalchemy.orm import sessionmaker
 
 from api import internal_sourcing as internal
 from api.internal_sourcing import Payload, bounded_body, execute, get_extractor, operator
 from api.access import internal_operator_access
+from database.session import tenant_session_factory
 from sourcing import documents, provenance, replies
 from sourcing.exceptions import SourcingError
 
@@ -55,7 +55,7 @@ def parse(document_id: UUID, body: Parse, tenant_id: UUID = operator, extractor=
     from sourcing.document_extraction import parse_document
     execute(documents.get_document, tenant_id, document_id)
     try:
-        return parse_document(sessionmaker(internal.get_engine()), tenant_id, document_id, extractor=extractor,
+        return parse_document(tenant_session_factory(internal.get_engine(), tenant_id), tenant_id, document_id, extractor=extractor,
                               mapper=mapper, transcriber=transcriber, pii_confirmed=body.pii_confirmed, channel="API")
     except SourcingError as error:
         raise internal._http_error(error) from None

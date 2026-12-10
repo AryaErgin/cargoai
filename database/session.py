@@ -5,7 +5,7 @@ from functools import lru_cache
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 
@@ -44,12 +44,24 @@ def get_engine():
     return build_engine(database_url())
 
 
+def tenant_session_factory(engine, tenant_id):
+    """Use the tenant selected by authenticated access or the trusted host CLI."""
+    return sessionmaker(engine, expire_on_commit=False, info={"cargoai_tenant": tenant_id})
+
+
 @contextmanager
-def session_scope(engine=None):
+def session_scope(engine=None, tenant_id=None):
     """Infrastructure unit of work. Tenant business access belongs in repositories."""
-    with Session(engine if engine is not None else get_engine(), expire_on_commit=False) as session:
+    with tenant_session_factory(engine if engine is not None else get_engine(), tenant_id)() as session:
         with session.begin():
             yield session
+
+
+@event.listens_for(Session, "after_begin")
+def set_database_tenant(session, transaction, connection):
+    if transaction.parent is None:
+        from database.pilot_rls import begin_tenant_transaction
+        begin_tenant_transaction(connection, session.info.get("cargoai_tenant"))
 
 
 @event.listens_for(Session, "before_flush")

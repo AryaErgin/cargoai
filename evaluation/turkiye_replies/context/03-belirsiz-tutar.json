@@ -1,0 +1,22 @@
+{
+  "origin_name": "Mersin",
+  "origin_locode": "TRMER",
+  "origin_names": [
+    "Mersin",
+    "TRMER",
+    "Mersin International Port"
+  ],
+  "destination_name": "Shanghai",
+  "destination_locode": "CNSHA",
+  "destination_names": [
+    "Shanghai",
+    "CNSHA"
+  ],
+  "equipment_code": "40HC",
+  "requested_currency": "TRY",
+  "requested_components": [
+    "FREIGHT"
+  ],
+  "today": "2026-11-09",
+  "effective_date": "2026-11-20"
+}

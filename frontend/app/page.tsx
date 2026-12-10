@@ -31,6 +31,7 @@ const RESULT_FIELDS: Record<ParserKind, ResultField[]> = {
     { key: "incoterm", label: "Incoterm" },
     { key: "dangerous_goods", label: "Dangerous Goods" },
     { key: "hs_code", label: "HS Code" },
+    { key: "gtip", label: "GT\u0130P" },
     { key: "service_scope", label: "Service Scope" },
     { key: "unsupported_equipment", label: "Unsupported Equipment" },
   ],
@@ -247,7 +248,7 @@ export default function Home() {
                   <span className="result-check" aria-hidden="true">✓</span>
                 </div>
                 <dl className="result-grid">
-                  {RESULT_FIELDS[activeTab].map((field) => (
+                  {RESULT_FIELDS[activeTab].filter(field => field.key !== "gtip" || panel.result?.gtip).map((field) => (
                     <div className="result-field" key={field.key}>
                       <dt>{field.label}</dt>
                       <dd>{displayValue(panel.result?.[field.key])}</dd>

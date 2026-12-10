@@ -94,30 +94,32 @@ def evaluate(outputs, *, dataset=DATA):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", choices=("carrier_replies", "turkiye_replies"), default="carrier_replies")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--outputs", type=Path)
     mode.add_argument("--live", action="store_true", help="Explicitly submit synthetic cases to the configured model")
-    parser.add_argument("--record", metavar="RUN", help="New directory name under carrier_replies/recorded")
+    parser.add_argument("--record", metavar="RUN", help="New directory name under the selected dataset's recorded directory")
     args = parser.parse_args(argv)
     if args.live != bool(args.record):
         parser.error("--live and --record RUN must be used together")
-    path = args.outputs or DATA / "recorded" / "reference"
+    dataset = DATA.with_name(args.dataset)
+    path = args.outputs or dataset / "recorded" / "reference"
     if args.live:
         key = os.environ.get("OPENAI_API_KEY", "").strip()
         if not key or key == "offline-test-placeholder":
             parser.error("Live evaluation requires an OpenAI API key")
         if Path(args.record).name != args.record or args.record in (".", ".."):
             parser.error("RUN must be a single directory name")
-        path = DATA / "recorded" / args.record
+        path = dataset / "recorded" / args.record
         if path.exists():
             parser.error("Select a fresh run name to preserve recorded results")
         from app.carrier_reply_parser import extract_carrier_quote
         path.mkdir()
-        for case in sorted((DATA / "cases").iterdir()):
-            context = _read(DATA / "context" / (case.stem + ".json"))
+        for case in sorted((dataset / "cases").iterdir()):
+            context = _read(dataset / "context" / (case.stem + ".json"))
             output = extract_carrier_quote(_body(case), context)
             (path / (case.stem + ".json")).write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps(evaluate(path), indent=2))
+    print(json.dumps(evaluate(path, dataset=dataset), indent=2))
     return 0
 
 

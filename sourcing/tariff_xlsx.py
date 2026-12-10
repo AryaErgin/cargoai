@@ -11,6 +11,7 @@ from sourcing.charge_components import CHARGE_COMPONENTS
 from sourcing.inbound_files import FileRejected
 from sourcing.lane_check import text_matches_location
 from sourcing.tariff_mapping import TariffMapping
+from sourcing.turkiye_tariff import FIELDS as TURKISH_FIELDS, currency_code, header_token, local_charge
 
 _EQUIPMENT = {"20": "20GP", "20GP": "20GP", "20DC": "20GP", "20FT": "20GP",
               "40": "40GP", "40GP": "40GP", "40DC": "40GP", "40FT": "40GP",
@@ -90,12 +91,17 @@ def _mapping(grid, mapper):
                   "fixed_currency": None, "valid_from_col": None, "valid_to_col": None,
                   "equipment_columns": [], "charge_columns": []}
         for col, cell in cells.items():
-            token = re.sub("[^A-Z0-9]", "", cell["text"].upper())
+            token = header_token(cell["text"])
+            if token in TURKISH_FIELDS:
+                result[TURKISH_FIELDS[token]] = col
             if token in _FIELDS:
                 result[_FIELDS[token]] = col
             if token in _EQUIPMENT:
                 result["equipment_columns"].append({"equipment": _EQUIPMENT[token], "column": col})
-            if token in _CHARGES:
+            tr_charge = local_charge(cell["text"])
+            if tr_charge:
+                result["charge_columns"].append({"charge_code": tr_charge[0], "column": col})
+            elif token in _CHARGES:
                 result["charge_columns"].append({"charge_code": _CHARGES[token], "column": col})
         if result["pol_col"] and result["pod_col"] and result["equipment_columns"]:
             return TariffMapping.model_validate(result)
@@ -150,7 +156,7 @@ def read_tariff(content, context, *, mapper=None):
                         dates[key].add(date.fromisoformat(val(col)).isoformat())
                     except ValueError:
                         result["issues"].append(_issue("TARIFF_DATE_UNRESOLVED", "ACK", sheet=name, cell=f"{col}{number}"))
-            currency = val(mapping.currency_col).upper() or mapping.fixed_currency
+            currency = currency_code(val(mapping.currency_col).upper()) or mapping.fixed_currency
             if currency and not re.fullmatch(r"[A-Z]{3}", currency):
                 currency = None
             columns = [(freight.column, "OCEAN_FREIGHT")] + [(c.column, c.charge_code) for c in mapping.charge_columns]
@@ -166,9 +172,11 @@ def read_tariff(content, context, *, mapper=None):
                 if not re.fullmatch(r"[0-9][0-9 .,']{0,24}", cell["text"]):
                     result["issues"].append(_issue("TARIFF_AMOUNT_UNREADABLE", "BLOCKING", sheet=name, cell=cell["ref"]))
                     continue
+                local = local_charge(grid[mapping.header_row].get(col, {}).get("text", ""))
+                basis = local[1] if local else "PER_CONTAINER"
                 parts = CHARGE_COMPONENTS.get(code, ())
-                result["lines"].append({"raw_label": code, "charge_code": code, "component": parts[0] if len(parts) == 1 else "UNKNOWN",
-                    "amount_text": cell["text"], "currency": currency, "basis": "PER_CONTAINER",
+                result["lines"].append({"raw_label": grid[mapping.header_row][col]["text"][:255] if local else code, "charge_code": code, "component": parts[0] if len(parts) == 1 else "UNKNOWN",
+                    "amount_text": cell["text"], "currency": currency, "basis": basis,
                     "equipment_code": context["equipment_code"], "quoted_pol_text": origin, "quoted_pod_text": destination,
                     "all_in": False, "evidence": cell["text"]})
                 result["sources"].append({"source_kind": "SHEET_CELL", "sheet_name": name, "cell_ref": cell["ref"],

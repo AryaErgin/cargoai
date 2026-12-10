@@ -1,0 +1,23 @@
+{
+  "origin_name": "Shanghai",
+  "origin_locode": "CNSHA",
+  "origin_names": [
+    "Shanghai",
+    "CNSHA"
+  ],
+  "destination_name": "Marport",
+  "destination_locode": "TRMPT",
+  "destination_names": [
+    "Marport",
+    "TRMPT",
+    "Marport Ambarlı"
+  ],
+  "equipment_code": "40HC",
+  "requested_currency": "EUR",
+  "requested_components": [
+    "FREIGHT",
+    "DESTINATION"
+  ],
+  "today": "2026-11-09",
+  "effective_date": "2026-11-20"
+}

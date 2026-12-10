@@ -7,6 +7,8 @@ from openai import OpenAI
 from dotenv import load_dotenv
 from datetime import datetime
 
+from app.gtip import explicit_gtip
+
 load_dotenv()
 client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
 
@@ -313,4 +315,9 @@ def parse_spot_rfq(text: str) -> dict:
         actual = recover_missing_commodity(text, actual)
 
     actual = post_process_rfq(actual, text)
+    gtip = explicit_gtip(text)
+    if gtip:
+        actual["gtip"] = gtip
+        if str(actual.get("hs_code", "")).replace(".", "") == gtip:
+            actual["hs_code"] = None
     return actual

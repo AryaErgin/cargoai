@@ -3,8 +3,9 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.gtip import normalize_gtip
 from pricing.models import PricingRequest
 from pricing.exceptions import InvalidPricingRequest
 from pricing.resolvers import resolve_equipment, resolve_location
@@ -26,8 +27,15 @@ class StructuredSpotRFQ(BaseModel):
     has_pickup_address: bool = Field(default=False, strict=True)
     dangerous_goods: bool | None = Field(default=None, strict=True)
     hs_code: str | None = None
+    gtip: str | None = None
     service_scope: str | None = None
     unsupported_equipment: bool = Field(default=False, strict=True)
+
+
+    @field_validator("gtip", mode="before")
+    @classmethod
+    def validate_gtip(cls, value):
+        return normalize_gtip(value) if value is not None else None
 
 
 class SpotQuoteRequest(BaseModel):

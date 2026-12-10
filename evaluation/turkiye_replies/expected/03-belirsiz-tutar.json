@@ -1,0 +1,21 @@
+{
+  "declined": false,
+  "valid_from": "2026-11-09",
+  "valid_to": "2026-12-09",
+  "transit_days_min": null,
+  "transit_days_max": null,
+  "lines": [
+    {
+      "charge_code": "OCEAN_FREIGHT",
+      "component": "FREIGHT",
+      "equipment": "40HC",
+      "amount": null,
+      "currency": "TRY",
+      "basis": "PER_CONTAINER",
+      "all_in": false
+    }
+  ],
+  "issues": [
+    "AMBIGUOUS_NUMBER_FORMAT"
+  ]
+}

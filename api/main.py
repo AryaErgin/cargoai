@@ -1,9 +1,9 @@
 import os
-import logging
 
 from fastapi import FastAPI, HTTPException, Depends
 from uuid import UUID
 from api.access import local_demo_tenant
+from api.request_logging import RequestLoggingMiddleware
 from api.quote_view import customer_quote
 from api.lookups import router as lookups_router
 from database.models import Tenant
@@ -25,10 +25,10 @@ from api.sourcing import router as sourcing_router
 from api.internal_sourcing import router as operator_router
 from api.operator_offers import router as offers_router
 from api.operator_reminders import router as reminders_router
+from api.operator_road import router as road_router
 
 
 MAX_INPUT_LENGTH = 20_000
-logger = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="CargoAI Parser API")
 app.include_router(rates_router)
@@ -38,12 +38,13 @@ app.include_router(sourcing_router)
 app.include_router(operator_router)
 app.include_router(offers_router)
 app.include_router(reminders_router)
+app.include_router(road_router)
 
 
 @app.middleware("http")
 async def operator_cache_control(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/internal/sourcing/"):
+    if request.url.path.startswith("/internal/"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -58,6 +59,7 @@ app.add_middleware(
     allow_headers=["Content-Type"],
     allow_credentials=False,
 )
+app.add_middleware(RequestLoggingMiddleware)
 
 
 class ParseRequest(BaseModel):
@@ -95,7 +97,7 @@ def quote_spot(request: SpotQuoteRequest, tenant_id: UUID = Depends(local_demo_t
     if request.tenant_id is not None and request.tenant_id != tenant_id:
         raise HTTPException(403, "Company access does not match configured demo tenant")
     try:
-        with session_scope(get_engine()) as session:
+        with session_scope(get_engine(), tenant_id) as session:
             tenant = session.get(Tenant, tenant_id)
             if tenant is None or not tenant.is_active or tenant.slug != "demo-forwarder":
                 raise HTTPException(403, "Configured tenant must be the active synthetic demo-forwarder")
@@ -120,7 +122,6 @@ def parse_spot(request: ParseRequest):
     try:
         result = parse_spot_rfq(text)
     except Exception:
-        logger.exception("RFQ parsing failed")
         raise HTTPException(status_code=502, detail="RFQ parsing service failed") from None
     return {"type": "spot_rfq", "result": result}
 
@@ -131,6 +132,5 @@ def parse_tender(request: ParseRequest):
     try:
         result = parse_freight_tender(text)
     except Exception:
-        logger.exception("Tender parsing failed")
         raise HTTPException(status_code=502, detail="Tender parsing service failed") from None
     return {"type": "freight_tender", "result": result}

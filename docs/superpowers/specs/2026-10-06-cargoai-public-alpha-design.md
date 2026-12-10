@@ -38,7 +38,7 @@ Do not store submitted text in a database, browser storage, cookies, or analytic
 
 ## Local Development
 
-Run FastAPI and Next.js independently. From the repository root, start the backend with `uvicorn api.main:app --reload`. From `frontend/`, run `npm install` and `npm run dev`. Copy `frontend/.env.local.example` to `.env.local` to configure `NEXT_PUBLIC_API_BASE_URL`; configure `CARGOAI_FRONTEND_ORIGIN` in the backend environment if the frontend uses a different origin.
+Run FastAPI and Next.js independently. From the repository root, start the backend with `uvicorn api.main:app --reload --no-access-log`. From `frontend/`, run `npm install` and `npm run dev`. Copy `frontend/.env.local.example` to `.env.local` to configure `NEXT_PUBLIC_API_BASE_URL`; configure `CARGOAI_FRONTEND_ORIGIN` in the backend environment if the frontend uses a different origin.
 
 ## Verification
 

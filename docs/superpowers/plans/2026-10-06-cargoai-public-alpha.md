@@ -198,7 +198,7 @@ Expected: Next.js compilation and static checks complete with exit code 0.
 - Verify: `api/main.py`, `frontend/`, existing parser/evaluator/schema/data paths
 
 **Interfaces:**
-- Consumes: backend command `uvicorn api.main:app --reload`, frontend commands `npm install` and `npm run dev`, and `.env.local.example`.
+- Consumes: backend command `uvicorn api.main:app --reload --no-access-log`, frontend commands `npm install` and `npm run dev`, and `.env.local.example`.
 - Produces: root README local-development instructions for starting backend and frontend independently, API base URL setup, and allowed frontend origin configuration.
 
 - [x] **Step 1: Document setup commands and environment variables**
@@ -213,7 +213,7 @@ Expected: both commands exit 0 with all tests passing.
 
 - [x] **Step 3: Run one real request through each parser endpoint**
 
-Start FastAPI with `uvicorn api.main:app --reload` and Next.js with `npm run dev`. Confirm `GET /health` returns `{"status":"ok"}`; submit one existing spot RFQ and one existing tender input through the frontend and confirm both result cards render. Do not use the source Excel workbook.
+Start FastAPI with `uvicorn api.main:app --reload --no-access-log` and Next.js with `npm run dev`. Confirm `GET /health` returns `{"status":"ok"}`; submit one existing spot RFQ and one existing tender input through the frontend and confirm both result cards render. Do not use the source Excel workbook.
 
 - [x] **Step 4: Verify API unavailable and input-limit UX**
 

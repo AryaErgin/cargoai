@@ -2,6 +2,8 @@
 
 CargoAI is an experimental alpha for extracting structured shipment details from freight requests. It supports Spot RFQs and Freight Tender lane entries using GPT-6 Luna with OpenAI Structured Outputs. Extracted information must be reviewed before operational use.
 
+The three-minute Turkish sales demo starts with `.\start-sales-demo.ps1` and uses its own synthetic SQLite database. [Sunum akışı ve örnek fiyatlar](docs/demo-script.md)
+
 ## Current benchmark results
 
 - Spot development: **260/260 fields (100.00%)**
@@ -50,7 +52,7 @@ NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
 Start the backend from the repository root:
 
 ```bash
-python -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000 --no-proxy-headers
+python -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
 ```
 
 In a second terminal, start the frontend:
@@ -75,6 +77,8 @@ The public demo processes submitted text for extraction and does not persist it.
 CargoAI uses one shared multi-tenant database. New logistics companies do not receive separate codebases or databases by default. Rates, suppliers, aliases, customers, pricing rules, and import mappings are scoped by `tenant_id`; locations, equipment types, and charge types can be shared. Tenant-scoped repositories and composite ownership foreign keys prevent cross-tenant business references. Database connections are lazy, so existing parsing does not require database setup.
 
 For local development, set `DATABASE_URL=sqlite:///./cargoai.db`. Production targets PostgreSQL using `DATABASE_URL=postgresql+psycopg://user:password@host:5432/cargoai`. Never commit database files or credentials.
+
+For PostgreSQL backups, isolated restores, erasure replay and request logs, see the [recovery runbook](docs/postgres-recovery.md).
 
 Apply migrations, then optionally load synthetic demo values:
 
@@ -154,7 +158,7 @@ python -m database.seed
 # Copy tenant_id printed by the seed command:
 $env:CARGOAI_DEMO_TENANT_ID = "<seeded tenant UUID>"
 $env:CARGOAI_LOCAL_DEMO = "1"
-python -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000 --no-proxy-headers
+python -m uvicorn api.main:app --reload --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log
 ```
 
 In another PowerShell terminal:
@@ -271,3 +275,9 @@ In operator review, select an individual attachment to parse. The workbook reade
 Use **Offer comparison** to compare totals in the request currency and select an approved offer. Create a Turkish or English customer draft from that offer. Acknowledge incomplete coverage first. The draft lists the excluded components and uses the tenant's sell-price presentation. **Reminders** shows overdue requests and expiring offers. Download a follow-up for manual sending and record it as sent separately. Set `CARGOAI_REMINDER_EXPIRY_DAYS` (1–60, default 7) to change the expiry window.
 
 Review corrections with `python -m sourcing.cli extraction-accuracy --since 2026-12-01`. For a reviewed text-based quote, `python -m sourcing.cli export-benchmark-candidate --quote-id UUID` writes an anonymized local candidate under the ignored `evaluation/carrier_replies/candidates/` directory. Inspect each candidate before sharing it. Retention and contact erasure also clear stored attachment bytes, transcripts and correction text. Source coordinates and the amounts behind approved rates remain available for audit.
+
+## Türkiye reference data
+
+The road inquiry link in the internal sourcing workspace opens a Turkey–Europe FTL/LTL form. Enter the lane, dates and cargo details, then preview a Turkish or English draft for a carrier. FTL captures vehicle type and count. LTL captures packages and the measurements supplied by the shipper. The operator copies the preview for manual use.
+
+Install seven UN/LOCODE port and terminal references, import a dated TCMB XML bulletin, or evaluate synthetic bilingual carrier correspondence. [Türkiye reference data and commands](docs/turkiye-reference.md)
