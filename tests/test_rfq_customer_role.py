@@ -150,8 +150,8 @@ def test_customer_role_is_never_printed():
         assert "buyer" not in text and "seller" not in text and "role" not in text
 
 
-def test_template_version_is_v6():
-    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v6"
+def test_template_version_is_v7():
+    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v7"
 
 
 # --- No RFQ required --------------------------------------------------------------------------------------

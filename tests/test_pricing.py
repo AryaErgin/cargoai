@@ -602,7 +602,14 @@ def test_quote_api_malformed_and_no_free_text(scenario, client):
 
 
 def reviewed_payload(request, **changes):
-    return {**request.model_dump(mode="json", exclude={"tenant_id"}), "dangerous_goods": False, **changes}
+    # has_delivery_address is internal (door-to-door sourcing); the public route must not accept it.
+    return {**request.model_dump(mode="json", exclude={"tenant_id", "has_delivery_address"}),
+            "dangerous_goods": False, **changes}
+
+
+def test_public_quote_route_rejects_internal_delivery_flag(scenario, client):
+    response = client.post("/quote/spot", json=reviewed_payload(scenario[0], has_delivery_address=True))
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("quantity,buy,sell", [(1, "1605.00", "1797.60"),

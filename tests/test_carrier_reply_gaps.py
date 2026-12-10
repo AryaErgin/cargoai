@@ -375,7 +375,7 @@ def test_failed_downgrade_guard_leaves_schema_and_audit_intact(sourcing_world, s
         with sourcing_engine.begin() as connection:
             command.downgrade(migration_config(connection), "0008_pickup_address")
     with sourcing_engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0012_inland"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0013_d2d"
         assert connection.execute(text("SELECT count(*) FROM sourcing_events")).scalar() == 1
         assert "requested_components" in {c["name"] for c in inspect(connection).get_columns("carrier_rfqs")}
 
@@ -466,14 +466,17 @@ ROLES = ("BUYER", "SELLER", "UNKNOWN", None)
 INCOTERMS = ("EXW", "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP", None, "FOB Shanghai")
 
 
+@pytest.mark.parametrize("delivery", [False, True])
 @pytest.mark.parametrize("pickup", [False, True])
-def test_current_template_legacy_equals_snapshot(pickup):
+def test_current_template_legacy_equals_snapshot(pickup, delivery):
     """A NULL snapshot on a current-template RFQ derives exactly what a new draft would store."""
-    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v6"
+    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v7"
     for incoterm in INCOTERMS:
         for role in ROLES:
-            assert legacy_requested_components(TEMPLATE_VERSION, incoterm, role, has_pickup_address=pickup) == \
-                requested_components(incoterm, role, has_pickup_address=pickup), (incoterm, role)
+            assert legacy_requested_components(TEMPLATE_VERSION, incoterm, role, has_pickup_address=pickup,
+                                               has_delivery_address=delivery) == \
+                requested_components(incoterm, role, has_pickup_address=pickup,
+                                     has_delivery_address=delivery), (incoterm, role)
 
 
 def test_v1_v2_v3_ignore_role_and_pickup():
@@ -500,7 +503,7 @@ def test_legacy_results_are_sorted_known_components():
                 assert result == sorted(set(result)) and set(result) <= {"PICKUP", "ORIGIN", "FREIGHT", "DESTINATION"}
 
 
-@pytest.mark.parametrize("version", ["rfq_ocean_fcl_en_v7", "rfq_ocean_fcl_en_v99", "RFQ_OCEAN_FCL_EN_V3",
+@pytest.mark.parametrize("version", ["rfq_ocean_fcl_en_v8", "rfq_ocean_fcl_en_v99", "RFQ_OCEAN_FCL_EN_V3",
                                      "rfq_ocean_fcl_en_v3 ", " rfq_ocean_fcl_en_v3", "rfq_ocean_fcl_en_v",
                                      "rfq_ocean_fcl_en_vX", "rfq_ocean_lcl_en_v3"])
 def test_more_unknown_versions_fail_closed(version):

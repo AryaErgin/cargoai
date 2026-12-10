@@ -134,7 +134,8 @@ def price_quote(session: Session, request: PricingRequest, *, persist: bool = Fa
             result.applied_pricing_rules = applied
             result.fx_conversions = fx.metadata()
             if rate.charge_components is not None:
-                scope = charge_scope(request.incoterm, request.customer_role, has_pickup_address=request.has_pickup_address)
+                scope = charge_scope(request.incoterm, request.customer_role, has_pickup_address=request.has_pickup_address,
+                                     has_delivery_address=request.has_delivery_address)
                 missing = sorted(set(scope.components) - set(rate.charge_components))
                 if missing:
                     result.warnings.append({"code": "RATE_SCOPE_INCOMPLETE", "severity": "ACK",

@@ -30,7 +30,8 @@ def quote_context(session, tenant_id, quote):
     scope = rfq.requested_components
     if scope is None:
         scope = legacy_requested_components(rfq.template_version, request.incoterm, request.customer_role,
-                                            has_pickup_address=bool(request.pickup_address))
+                                            has_pickup_address=bool(request.pickup_address),
+                                            has_delivery_address=bool(request.delivery_address))
     return rfq, request, scope
 
 

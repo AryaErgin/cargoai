@@ -21,14 +21,19 @@ def single_line(value):
 #           (excl. import duties/taxes); DDP -> origin + freight + destination incl. the customs clearance
 #           service fee only (duties, taxes and government fees excluded, v5).
 #   UNKNOWN role, or no/ambiguous/other incoterm (FAS, DAT, ...) -> conservative default: both sides.
+# On-carriage (DELIVERY, door-to-door plan B.3 / decision 4.1 #4) is added only when a delivery address is known
+# AND the customer pays the destination side: BUYER EXW/FCA/FOB/C-terms, SELLER DAP/DPU/DDP, or the conservative
+# default above. It is an additive keyword (`has_delivery_address=False`), so callers without it are unchanged.
 CUSTOMER_ROLES = ("BUYER", "SELLER", "UNKNOWN")
 PICKUP, ORIGIN, FREIGHT, DESTINATION = "PICKUP", "ORIGIN", "FREIGHT", "DESTINATION"
+DELIVERY = "DELIVERY"
 C_TERMS = ("CFR", "CIF", "CPT", "CIP")
 
 FREIGHT_LINES = ("Ocean freight per container", "Surcharges (e.g. BAF, GRI) and their basis")
 PICKUP_LINE = "Pickup / pre-carriage from shipper's premises to POL"
 ORIGIN_LINE = "Origin local charges (incl. export customs clearance)"
 DESTINATION_LINE = "Destination local charges"
+DELIVERY_LINE = "On-carriage / delivery from POD to consignee's premises"
 DESTINATION_EXCL_DUTIES_LINE = "Destination local charges (excluding import duties and taxes)"
 DESTINATION_DDP_LINE = ("Destination local charges and import customs clearance service fee "
                         "(import duties, taxes and government fees excluded)")
@@ -45,14 +50,17 @@ BUYER_ARRANGES_CARRIAGE = "BUYER_ARRANGES_CARRIAGE"
 class ChargeScope:
     incoterm_code: str | None
     customer_role: str
-    components: tuple[str, ...]  # subset of PICKUP/ORIGIN/FREIGHT/DESTINATION; empty when no RFQ is needed
+    components: tuple[str, ...]  # subset of PICKUP/ORIGIN/FREIGHT/DESTINATION/DELIVERY; empty when no RFQ is needed
     lines: tuple[str, ...]  # requested charge lines, in RFQ order
     rfq_required: bool
     note_code: str | None = None
     note: str | None = None
 
 
-def _scope(code, role, components, *, destination_line=DESTINATION_LINE, note_code=None, note=None):
+def _scope(code, role, components, *, destination_line=DESTINATION_LINE, note_code=None, note=None,
+           delivery=False):
+    if delivery:
+        components = (*components, DELIVERY)
     lines = []
     if FREIGHT in components:
         lines += FREIGHT_LINES
@@ -62,6 +70,8 @@ def _scope(code, role, components, *, destination_line=DESTINATION_LINE, note_co
         lines.append(ORIGIN_LINE)
     if DESTINATION in components:
         lines.append(destination_line)
+    if DELIVERY in components:
+        lines.append(DELIVERY_LINE)
     return ChargeScope(code, role, tuple(components), (*lines, *TRAILING_LINES), True, note_code, note)
 
 
@@ -80,16 +90,17 @@ def normalize_customer_role(role):
     return text
 
 
-def charge_scope(incoterm, customer_role=None, *, has_pickup_address=False) -> ChargeScope:
+def charge_scope(incoterm, customer_role=None, *, has_pickup_address=False, has_delivery_address=False) -> ChargeScope:
     role = normalize_customer_role(customer_role)
     code = incoterm_code(incoterm)
+    delivery = bool(has_delivery_address)  # only ever combined with a scope where the customer pays destination
     if role == "BUYER":
         if code == "EXW":
-            return _scope(code, role, (FREIGHT, PICKUP, ORIGIN, DESTINATION))
+            return _scope(code, role, (FREIGHT, PICKUP, ORIGIN, DESTINATION), delivery=delivery)
         if code in ("FCA", "FOB"):
-            return _scope(code, role, (FREIGHT, DESTINATION))
+            return _scope(code, role, (FREIGHT, DESTINATION), delivery=delivery)
         if code in C_TERMS:
-            return _scope(code, role, (DESTINATION,), note_code=FREIGHT_PAID_BY_SELLER,
+            return _scope(code, role, (DESTINATION,), delivery=delivery, note_code=FREIGHT_PAID_BY_SELLER,
                           note=f"Under {code} the seller pays the main (ocean) freight; only destination "
                                "charges are requested from carriers.")
         if code in ("DAP", "DPU", "DDP"):
@@ -107,12 +118,15 @@ def charge_scope(incoterm, customer_role=None, *, has_pickup_address=False) -> C
         if code in C_TERMS:
             return _scope(code, role, (FREIGHT, *origin))
         if code in ("DAP", "DPU"):
-            return _scope(code, role, (FREIGHT, *origin, DESTINATION), destination_line=DESTINATION_EXCL_DUTIES_LINE)
+            return _scope(code, role, (FREIGHT, *origin, DESTINATION), destination_line=DESTINATION_EXCL_DUTIES_LINE,
+                          delivery=delivery)
         if code == "DDP":
-            return _scope(code, role, (FREIGHT, *origin, DESTINATION), destination_line=DESTINATION_DDP_LINE)
+            return _scope(code, role, (FREIGHT, *origin, DESTINATION), destination_line=DESTINATION_DDP_LINE,
+                          delivery=delivery)
     # UNKNOWN role, or a term without an explicit rule / none / ambiguous: ask both sides (v2 wording).
-    return ChargeScope(code, role, (FREIGHT, ORIGIN, DESTINATION),
-                       (*FREIGHT_LINES, *DEFAULT_CHARGE_LINES, *TRAILING_LINES), True)
+    return ChargeScope(code, role, (FREIGHT, ORIGIN, DESTINATION, *((DELIVERY,) if delivery else ())),
+                       (*FREIGHT_LINES, *DEFAULT_CHARGE_LINES, *((DELIVERY_LINE,) if delivery else ()), *TRAILING_LINES),
+                       True)
 
 
 # Incoterms 2010/2020 codes as whole words; free text such as "FOB, Shanghai", "(FCA)" or "Incoterm: FOB" matches.
@@ -126,5 +140,6 @@ def incoterm_code(incoterm):
     return codes.pop() if len(codes) == 1 else None
 
 
-def requested_charge_lines(incoterm, customer_role=None, *, has_pickup_address=False):
-    return charge_scope(incoterm, customer_role, has_pickup_address=has_pickup_address).lines
+def requested_charge_lines(incoterm, customer_role=None, *, has_pickup_address=False, has_delivery_address=False):
+    return charge_scope(incoterm, customer_role, has_pickup_address=has_pickup_address,
+                        has_delivery_address=has_delivery_address).lines

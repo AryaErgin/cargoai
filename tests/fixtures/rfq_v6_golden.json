@@ -1,0 +1,449 @@
+{
+ "_comment": "Golden output of rfq_ocean_fcl_en_v6 (generated from the v6 template before v7 existed). v7 must render byte-identical output whenever DELIVERY is not requested. sha256 is over subject + blank line + body.",
+ "context": {
+  "reference_code": "CAI-7KQ2M9",
+  "origin_name": "Ambarli",
+  "origin_locode": "TRAMR",
+  "destination_name": "Hamburg",
+  "destination_locode": "DEHAM",
+  "equipment_code": "40HC",
+  "container_count": 2,
+  "cargo_ready_date": "2027-03-01",
+  "response_due_at": "2027-02-20T09:30:00+00:00",
+  "forwarder_name": "Demo Forwarding",
+  "commodity": "Machine parts",
+  "gross_weight_kg": "18500",
+  "sender_name": "Ayse Operator",
+  "sender_email": "ops@example.test",
+  "sender_phone": "+90 212 000 00 00"
+ },
+ "sample": {
+  "incoterm": "EXW",
+  "customer_role": "BUYER",
+  "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+  "subject": "RFQ CAI-7KQ2M9 | Ocean FCL | Ambarli (TRAMR) -> Hamburg (DEHAM) | 2 x 40HC",
+  "body": "Dear partner,\n\nPlease quote your best ocean FCL rate for the shipment below.\n\nReference: CAI-7KQ2M9\nPickup address: Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli\nPort of loading (POL): Ambarli (TRAMR)\nPort of discharge (POD): Hamburg (DEHAM)\nEquipment: 2 x 40HC\nCommodity: Machine parts\nGross weight: 18,500 kg total (approx. 9,250 kg per container)\nCargo ready date: 2027-03-01\nIncoterm: EXW\nDangerous goods: No\n\nPlease reply by 2027-02-20 09:30 UTC and state in your reply:\n- Ocean freight per container\n- Surcharges (e.g. BAF, GRI) and their basis\n- Pickup / pre-carriage from shipper's premises to POL\n- Origin local charges (incl. export customs clearance)\n- Destination local charges\n- Currency\n- Rate validity (from / to)\n- Transit time\n- Free time\n\nPlease keep the reference code in the subject of your reply.\n\nKind regards,\nAyse Operator\nDemo Forwarding\nEmail: ops@example.test\nPhone: +90 212 000 00 00\n\n--- CargoAI reference: CAI-7KQ2M9 (please keep in reply) ---\n"
+ },
+ "cases": [
+  {
+   "incoterm": "EXW",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "a6731dded656c72afcb2c526a07c05eab2119ce6961f7d6304da372acbe1c7eb"
+  },
+  {
+   "incoterm": "EXW",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "930a01c30471c493811beff655bf0785fb54e601fcdc8a466d7fa9e3cced8b59"
+  },
+  {
+   "incoterm": "EXW",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "357b8354ae9633584f678c35fb7542caf2cbdb88c8637bfa7bc46974129c355c"
+  },
+  {
+   "incoterm": "EXW",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "357b8354ae9633584f678c35fb7542caf2cbdb88c8637bfa7bc46974129c355c"
+  },
+  {
+   "incoterm": "FCA",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "c2c66e31e2ed01f101e41ae153dcc11eee77d1cdeaefc76b9bb6846c1e3f539a"
+  },
+  {
+   "incoterm": "FCA",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "c2c66e31e2ed01f101e41ae153dcc11eee77d1cdeaefc76b9bb6846c1e3f539a"
+  },
+  {
+   "incoterm": "FCA",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "513c967ffb6dbc1c64d4dc414353312c739283121dc5032acdaef9d7f0588f40"
+  },
+  {
+   "incoterm": "FCA",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "b79b856681bfb00684a2024ea57ce4d6b6f3742dd906e325ab1eda4070a7d88e"
+  },
+  {
+   "incoterm": "FCA",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "15aec89447689b51c1fd61fedb8f3efb7c4a05c28c0c056d71c979a3ef5186d8"
+  },
+  {
+   "incoterm": "FCA",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "15aec89447689b51c1fd61fedb8f3efb7c4a05c28c0c056d71c979a3ef5186d8"
+  },
+  {
+   "incoterm": "FOB Shanghai",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "a3b4222ff47a4150c6809f6cdfc32fe824ed4bd94b114ddc873587ce1fcc1c41"
+  },
+  {
+   "incoterm": "FOB Shanghai",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "a3b4222ff47a4150c6809f6cdfc32fe824ed4bd94b114ddc873587ce1fcc1c41"
+  },
+  {
+   "incoterm": "FOB Shanghai",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "9bb31d21b27d05d5cc0ea3e216a68f8b3aab0839bfc4095711227614efc4bf63"
+  },
+  {
+   "incoterm": "FOB Shanghai",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "3a659bed677c21d26b130a40f033aa4f5753f9fae30afc276b9a0386871ddb81"
+  },
+  {
+   "incoterm": "FOB Shanghai",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "be5212996ae8d6ea1e7f92475f0724eb3a04eb7a71ddfdee2dd6fcdf6fd1d40b"
+  },
+  {
+   "incoterm": "FOB Shanghai",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "be5212996ae8d6ea1e7f92475f0724eb3a04eb7a71ddfdee2dd6fcdf6fd1d40b"
+  },
+  {
+   "incoterm": "CFR",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "08730a666ffe1113365336fae6f5c515fece5792396ba51d8d2068642ea52a8c"
+  },
+  {
+   "incoterm": "CFR",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "08730a666ffe1113365336fae6f5c515fece5792396ba51d8d2068642ea52a8c"
+  },
+  {
+   "incoterm": "CFR",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "4cf438a0e1c93c6aca7f9e12a6fbc28438fcdb0a1e27a75e1cbec15f783a22f8"
+  },
+  {
+   "incoterm": "CFR",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "2b68bc865c8df1a492d700d77490eeb10ae5f59a76370f858cc53a1ff4149816"
+  },
+  {
+   "incoterm": "CFR",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "9c90a86325c2f6babae23d2c0f552de0d2eac885ad020e77f56b2f15b22ff27e"
+  },
+  {
+   "incoterm": "CFR",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "9c90a86325c2f6babae23d2c0f552de0d2eac885ad020e77f56b2f15b22ff27e"
+  },
+  {
+   "incoterm": "CIF",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "febc66aa4123887a05dc18592fe5091e8183ddb45866202305efebcf942601e7"
+  },
+  {
+   "incoterm": "CIF",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "febc66aa4123887a05dc18592fe5091e8183ddb45866202305efebcf942601e7"
+  },
+  {
+   "incoterm": "CIF",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "581ad32c8a64425f26ff846bf0efff6e9ab1b07be86f48c8a0af5bf3b465fe07"
+  },
+  {
+   "incoterm": "CIF",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "52d2525cb0c5d777d4c11af748f95cb22e62066da6658cc1fefd675eee2deeef"
+  },
+  {
+   "incoterm": "CIF",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "e9f71208ed4240c537c84294afa7049266fbb0b6fe27e285e404e74d3f8d171d"
+  },
+  {
+   "incoterm": "CIF",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "e9f71208ed4240c537c84294afa7049266fbb0b6fe27e285e404e74d3f8d171d"
+  },
+  {
+   "incoterm": "CPT",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "0dabc99040684a59be56aaa1b0116471702fb65719b71669b47f995d45d0f7e0"
+  },
+  {
+   "incoterm": "CPT",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "0dabc99040684a59be56aaa1b0116471702fb65719b71669b47f995d45d0f7e0"
+  },
+  {
+   "incoterm": "CPT",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "db2ad106e82f88b9397c0e2cd863453bdfde0da21954e3824b6c4e6aefafb4e3"
+  },
+  {
+   "incoterm": "CPT",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "cf66f245647e5c9e37f533c0286afe01487001355e13da49d94085ac0fb8b207"
+  },
+  {
+   "incoterm": "CPT",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "47a38098de92f7dc940a4dd20454ef62af6b822eff63c0f965de49ef0e2944fd"
+  },
+  {
+   "incoterm": "CPT",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "47a38098de92f7dc940a4dd20454ef62af6b822eff63c0f965de49ef0e2944fd"
+  },
+  {
+   "incoterm": "CIP",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "10c47f6d1b01a65f06eeaf310151644ce3561d0cb21d6a3b1ac116e90a549bd0"
+  },
+  {
+   "incoterm": "CIP",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "10c47f6d1b01a65f06eeaf310151644ce3561d0cb21d6a3b1ac116e90a549bd0"
+  },
+  {
+   "incoterm": "CIP",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "48880a6d5f99fc5640496f694fc27b6f108ab627d482554f685ce282e3c55b0d"
+  },
+  {
+   "incoterm": "CIP",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "6c535380a8cd4507abfd4fb8547ad99f08763f48b544c99839c93dc22e3ffb6a"
+  },
+  {
+   "incoterm": "CIP",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "6f057e0ed89581f0f780549f00b1175e9a6cd4aead909b238758d0599879fa42"
+  },
+  {
+   "incoterm": "CIP",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "6f057e0ed89581f0f780549f00b1175e9a6cd4aead909b238758d0599879fa42"
+  },
+  {
+   "incoterm": "DAP",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "cbabe836d3222ed741a97941d63a2d1844ba42baf54e5720dbf533fccf818576"
+  },
+  {
+   "incoterm": "DAP",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "9cca6d9bb57a067e3b623224d98cb80a3fec188a579b083cef165e1983566444"
+  },
+  {
+   "incoterm": "DAP",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "f1ac2065a212ea110f3bc72c982b05ba12b6f08dd8a4660d2f83dafbe16964e2"
+  },
+  {
+   "incoterm": "DAP",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "f1ac2065a212ea110f3bc72c982b05ba12b6f08dd8a4660d2f83dafbe16964e2"
+  },
+  {
+   "incoterm": "DPU",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "00ed12e9d88972b6100bc8e1922c207171cd7f3880c4e6a64cbd3b22c4a6a43b"
+  },
+  {
+   "incoterm": "DPU",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "82e27638650971e4c691372fcb1dee5cbd1187b6cf912408f6e472213dd0c957"
+  },
+  {
+   "incoterm": "DPU",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "89f05ae7fced8b09fb3e24727022e33105e94c78a9dc958444107653aa77e53d"
+  },
+  {
+   "incoterm": "DPU",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "89f05ae7fced8b09fb3e24727022e33105e94c78a9dc958444107653aa77e53d"
+  },
+  {
+   "incoterm": "DDP",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "2034f7b3f5590e3a3b4438f8ce72bd6053281eec11e7f5f3644e9ca79fff3bfa"
+  },
+  {
+   "incoterm": "DDP",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "bb0fd49d289af5fc134e4f5f74fe31a1e36dc7a298880731120abbfb78e1d7c8"
+  },
+  {
+   "incoterm": "DDP",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "7a45c61873bae0a3c115753a226105f983c42f89e5485730759afa0e96c488c9"
+  },
+  {
+   "incoterm": "DDP",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "7a45c61873bae0a3c115753a226105f983c42f89e5485730759afa0e96c488c9"
+  },
+  {
+   "incoterm": "FAS",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "cfe863343a03696c548e6eaa8be01578e33be693b852070929d75a51ad461b44"
+  },
+  {
+   "incoterm": "FAS",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "cfe863343a03696c548e6eaa8be01578e33be693b852070929d75a51ad461b44"
+  },
+  {
+   "incoterm": "FAS",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "cfe863343a03696c548e6eaa8be01578e33be693b852070929d75a51ad461b44"
+  },
+  {
+   "incoterm": "FAS",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "cfe863343a03696c548e6eaa8be01578e33be693b852070929d75a51ad461b44"
+  },
+  {
+   "incoterm": "FAS",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "cfe863343a03696c548e6eaa8be01578e33be693b852070929d75a51ad461b44"
+  },
+  {
+   "incoterm": "FAS",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "cfe863343a03696c548e6eaa8be01578e33be693b852070929d75a51ad461b44"
+  },
+  {
+   "incoterm": null,
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "e35eb30a4af62e31437e543284eb26f1066aeb96290e665aae314a9148770818"
+  },
+  {
+   "incoterm": null,
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "e35eb30a4af62e31437e543284eb26f1066aeb96290e665aae314a9148770818"
+  },
+  {
+   "incoterm": null,
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "e35eb30a4af62e31437e543284eb26f1066aeb96290e665aae314a9148770818"
+  },
+  {
+   "incoterm": null,
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "e35eb30a4af62e31437e543284eb26f1066aeb96290e665aae314a9148770818"
+  },
+  {
+   "incoterm": null,
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "e35eb30a4af62e31437e543284eb26f1066aeb96290e665aae314a9148770818"
+  },
+  {
+   "incoterm": null,
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "e35eb30a4af62e31437e543284eb26f1066aeb96290e665aae314a9148770818"
+  },
+  {
+   "incoterm": "FOB or CIF",
+   "customer_role": "BUYER",
+   "pickup_address": null,
+   "sha256": "a0b00602841f7e71123b0c648a1f3c1d0641cfbdb33d7a927e28af267c9db06f"
+  },
+  {
+   "incoterm": "FOB or CIF",
+   "customer_role": "BUYER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "a0b00602841f7e71123b0c648a1f3c1d0641cfbdb33d7a927e28af267c9db06f"
+  },
+  {
+   "incoterm": "FOB or CIF",
+   "customer_role": "SELLER",
+   "pickup_address": null,
+   "sha256": "a0b00602841f7e71123b0c648a1f3c1d0641cfbdb33d7a927e28af267c9db06f"
+  },
+  {
+   "incoterm": "FOB or CIF",
+   "customer_role": "SELLER",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "a0b00602841f7e71123b0c648a1f3c1d0641cfbdb33d7a927e28af267c9db06f"
+  },
+  {
+   "incoterm": "FOB or CIF",
+   "customer_role": "UNKNOWN",
+   "pickup_address": null,
+   "sha256": "a0b00602841f7e71123b0c648a1f3c1d0641cfbdb33d7a927e28af267c9db06f"
+  },
+  {
+   "incoterm": "FOB or CIF",
+   "customer_role": "UNKNOWN",
+   "pickup_address": "Organize Sanayi Bolgesi 5. Cad. No 12, Gebze, Kocaeli",
+   "sha256": "a0b00602841f7e71123b0c648a1f3c1d0641cfbdb33d7a927e28af267c9db06f"
+  }
+ ]
+}

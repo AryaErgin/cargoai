@@ -15,7 +15,7 @@ export type CustomerQuote = {
 
 const componentLabels: Record<string, string> = {
   PICKUP: "pickup / pre-carriage", ORIGIN: "origin local charges",
-  FREIGHT: "ocean freight", DESTINATION: "destination local charges",
+  FREIGHT: "ocean freight", DESTINATION: "destination local charges", DELIVERY: "on-carriage / delivery",
 };
 export function scopeExclusions(quote: CustomerQuote): string[] {
   return [...new Set((quote.warnings ?? []).filter(w => w.code === "RATE_SCOPE_INCOMPLETE" && w.severity === "ACK")

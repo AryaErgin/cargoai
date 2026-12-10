@@ -7,7 +7,7 @@ from sqlalchemy import (Boolean, CheckConstraint, Date, ForeignKey, ForeignKeyCo
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from database.base import Base, UUIDPrimaryKey, TenantOwned, Timestamps, CreatedAt, UTCDateTime, owned, tenant_fk
-from database.models.enums import RATE_MODE, QUOTE_STATUS, COMMERCIAL_TYPE, CUSTOMER_ROLE, SOURCING_STATUS
+from database.models.enums import RATE_MODE, QUOTE_KIND, QUOTE_STATUS, COMMERCIAL_TYPE, CUSTOMER_ROLE, SOURCING_STATUS
 
 
 class QuoteRequest(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
@@ -38,6 +38,8 @@ class QuoteRequest(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     commodity: Mapped[str | None] = mapped_column(String(255))
     # Shipper's pickup address (single line); shared with carriers only when pre-carriage is requested.
     pickup_address: Mapped[str | None] = mapped_column(String(500))
+    # Consignee's delivery address (single line, 0013); shared with carriers only when on-carriage is requested.
+    delivery_address: Mapped[str | None] = mapped_column(String(500))
     gross_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
     sourcing_status: Mapped[str] = mapped_column(SOURCING_STATUS, default="NONE", server_default="NONE")
     request_fingerprint: Mapped[str | None] = mapped_column(String(64))
@@ -52,6 +54,8 @@ class Quote(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     customer_id: Mapped[UUID | None] = mapped_column(Uuid)
     currency: Mapped[str] = mapped_column(String(3))
     commercial_type: Mapped[str] = mapped_column(COMMERCIAL_TYPE, default="SPOT", server_default="SPOT")
+    # DOOR_TO_DOOR quotes (0013) keep their component/source snapshot in calculation_json.
+    quote_kind: Mapped[str] = mapped_column(QUOTE_KIND, default="PORT_TO_PORT", server_default="PORT_TO_PORT")
     buy_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
     sell_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
     margin_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))

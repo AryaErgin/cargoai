@@ -9,11 +9,11 @@ from sourcing.exceptions import SourcingConflict
 
 LABELS = {
     "en": {"FREIGHT": "Ocean freight", "ORIGIN": "Origin local charges", "DESTINATION": "Destination local charges",
-           "PICKUP": "Pickup / pre-carriage"},
+           "PICKUP": "Pickup / pre-carriage", "DELIVERY": "On-carriage"},
     "tr": {"FREIGHT": "Deniz navlunu", "ORIGIN": "Çıkış lokal masrafları", "DESTINATION": "Varış lokal masrafları",
-           "PICKUP": "Ön taşıma"},
+           "PICKUP": "Ön taşıma", "DELIVERY": "Teslimat"},
 }
-ORDER = ("FREIGHT", "PICKUP", "ORIGIN", "DESTINATION")
+ORDER = ("FREIGHT", "PICKUP", "ORIGIN", "DESTINATION", "DELIVERY")
 ITEMS = {"OCEAN_FREIGHT": ("Ocean freight", "Deniz navlunu"), "BAF": ("Bunker adjustment", "Yakıt farkı"),
          "GRI": ("General rate increase", "Genel navlun artışı"), "ORIGIN_THC": ("Origin terminal handling", "Çıkış terminal hizmeti"),
          "DESTINATION_THC": ("Destination terminal handling", "Varış terminal hizmeti"),

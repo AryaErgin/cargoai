@@ -92,7 +92,7 @@ class SourcedRate(RateCreate):
     status: Literal["ACTIVE"] = "ACTIVE"
     transit_days_min: int | None = Field(default=None, ge=0)
     transit_days_max: int | None = Field(default=None, ge=0)
-    charge_components: list[Literal["FREIGHT", "ORIGIN", "DESTINATION", "PICKUP"]]
+    charge_components: list[Literal["FREIGHT", "ORIGIN", "DESTINATION", "PICKUP", "DELIVERY"]]
 
 
 class RateChanges(StrictModel):

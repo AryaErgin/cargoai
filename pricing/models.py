@@ -22,6 +22,8 @@ class PricingRequest(BaseModel):
     incoterm: str | None = None
     customer_role: Literal["BUYER", "SELLER", "UNKNOWN"] | None = None
     has_pickup_address: bool = Field(default=False, strict=True)
+    # Door-to-door (0013): on-carriage is in scope only with a delivery address; never set by public routes yet.
+    has_delivery_address: bool = Field(default=False, strict=True)
 
     @field_validator("requested_currency", mode="before")
     @classmethod

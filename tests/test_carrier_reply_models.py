@@ -91,7 +91,8 @@ def test_migration_0009_revision_chain():
     assert script.get_revision("0010_documents").down_revision == "0009_replies"
     assert script.get_revision("0011_selection").down_revision == "0010_documents"
     assert script.get_revision("0012_inland").down_revision == "0011_selection"
-    assert script.get_heads() == ["0012_inland"]
+    assert script.get_revision("0013_d2d").down_revision == "0012_inland"
+    assert script.get_heads() == ["0013_d2d"]
 
 
 def test_migration_0009_round_trip_keeps_rfqs(sourcing_world, sourcing_engine):
@@ -379,7 +380,7 @@ def test_legacy_requested_components(version, incoterm, role, pickup, expected):
     assert legacy_requested_components(version, incoterm, role, has_pickup_address=pickup) == expected
 
 
-@pytest.mark.parametrize("version", ["rfq_ocean_fcl_en_v7", "rfq_ocean_fcl_en_v0", "rfq_air_en_v1", "", None])
+@pytest.mark.parametrize("version", ["rfq_ocean_fcl_en_v8", "rfq_ocean_fcl_en_v0", "rfq_air_en_v1", "", None])
 def test_legacy_requested_components_unknown_version_fails_closed(version):
     with pytest.raises(ValueError, match="template version"):
         legacy_requested_components(version, "FOB", "BUYER", has_pickup_address=False)

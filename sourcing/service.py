@@ -90,6 +90,8 @@ def request_fingerprint(request: StartSourcing, customer_role: str) -> str:
                "gross_weight_kg": format(request.gross_weight_kg.normalize(), "f") if request.gross_weight_kg else None}
     if request.pickup_address:  # added only when set, so v4 fingerprints stay stable
         payload["pickup_address"] = request.pickup_address.casefold()
+    if request.delivery_address:  # same rule (v7): fingerprints without an address are unchanged
+        payload["delivery_address"] = request.delivery_address.casefold()
     return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -99,7 +101,7 @@ def _pricing_request(tenant_id, row):
         equipment_type_id=row.equipment_type_id, container_count=row.container_count,
         effective_date=row.effective_date, requested_currency=row.requested_currency,
         dangerous_goods=row.dangerous_goods, incoterm=row.incoterm, customer_role=row.customer_role,
-        has_pickup_address=bool(row.pickup_address))
+        has_pickup_address=bool(row.pickup_address), has_delivery_address=bool(row.delivery_address))
 
 
 def _require_sourcing_gap(session, tenant_id, request):
@@ -132,7 +134,8 @@ def _draft_rfqs(session, tenant_id, quote_request, now):
     due = response_due_at(now)
     # Snapshot of the requested charge scope; reply validation compares extracted lines against it.
     scope = requested_components(quote_request.incoterm, quote_request.customer_role,
-                                 has_pickup_address=quote_request.pickup_address is not None)
+                                 has_pickup_address=quote_request.pickup_address is not None,
+                                 has_delivery_address=quote_request.delivery_address is not None)
     taken = set()
     for candidate in candidates:
         code = new_reference_code(session, tenant_id, taken=taken)
@@ -144,7 +147,7 @@ def _draft_rfqs(session, tenant_id, quote_request, now):
             dangerous_goods=quote_request.dangerous_goods, response_due_at=due, forwarder_name=tenant.name,
             sender_name=tenant.rfq_sender_name, sender_email=tenant.rfq_sender_email,
             sender_phone=tenant.rfq_sender_phone, customer_role=quote_request.customer_role,
-            pickup_address=quote_request.pickup_address,
+            pickup_address=quote_request.pickup_address, delivery_address=quote_request.delivery_address,
             incoterm=quote_request.incoterm, commodity=quote_request.commodity,
             gross_weight_kg=quote_request.gross_weight_kg))
         create_carrier_rfq(session, tenant_id, quote_request_id=quote_request.id, supplier_id=candidate.supplier.id,
@@ -168,7 +171,8 @@ def start_sourcing(session, tenant_id, request, *, now=None):
     now = _now(now)
     tenant = session.get(Tenant, tenant_id)
     customer_role = request.customer_role or tenant.default_customer_role or "UNKNOWN"
-    scope = charge_scope(request.incoterm, customer_role, has_pickup_address=request.pickup_address is not None)
+    scope = charge_scope(request.incoterm, customer_role, has_pickup_address=request.pickup_address is not None,
+                         has_delivery_address=request.delivery_address is not None)
     if not scope.rfq_required:
         raise RFQNotRequired(scope.note, metadata={"incoterm_code": scope.incoterm_code,
                                                    "customer_role": customer_role, "note_code": scope.note_code})
@@ -189,7 +193,7 @@ def start_sourcing(session, tenant_id, request, *, now=None):
         equipment_type_id=request.equipment_type_id, container_count=request.container_count,
         effective_date=request.effective_date, requested_currency=request.requested_currency,
         dangerous_goods=False, incoterm=request.incoterm, customer_role=customer_role, commodity=request.commodity,
-        pickup_address=request.pickup_address,
+        pickup_address=request.pickup_address, delivery_address=request.delivery_address,
         gross_weight_kg=request.gross_weight_kg, sourcing_status="NO_CARRIER_AVAILABLE",
         request_fingerprint=fingerprint)
     created = _draft_rfqs(session, tenant_id, quote_request, now)
@@ -375,6 +379,7 @@ def get_request_detail(session, tenant_id, quote_request_id, *, now=None):
     return {**_request_summary(session, tenant_id, row, now, replied), "customer_id": str(row.customer_id) if row.customer_id else None,
             "requested_currency": row.requested_currency, "incoterm": row.incoterm,
             "customer_role": row.customer_role, "commodity": row.commodity, "pickup_address": row.pickup_address,
+            "delivery_address": row.delivery_address,
             "gross_weight_kg": format(row.gross_weight_kg, "f") if row.gross_weight_kg is not None else None,
             "rfqs": [rfq_detail(session, tenant_id, rfq, now=now)
                      for rfq in list_carrier_rfqs(session, tenant_id, quote_request_id=row.id)]}

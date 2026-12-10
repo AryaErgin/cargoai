@@ -107,7 +107,7 @@ def test_outbound_message_id(monkeypatch):
 # --- Template ---------------------------------------------------------------------------------------
 
 def test_template_golden_file():
-    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v6"
+    assert TEMPLATE_VERSION == "rfq_ocean_fcl_en_v7"  # v7 renders v6 text when no delivery is requested
     # v4: the requested charges depend on incoterm + customer role; BUYER + FOB keeps the v3 text exactly.
     assert render_rfq(context(customer_role="BUYER")) == (GOLDEN_SUBJECT, GOLDEN_BODY)
 

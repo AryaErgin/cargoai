@@ -6,24 +6,29 @@ e-mail the carrier actually saw (plan 18.4.1); validation then reports INFO `REQ
 """
 import re
 
-from pricing.charge_scope import C_TERMS, DESTINATION, FREIGHT, ORIGIN, PICKUP, charge_scope, incoterm_code
+from pricing.charge_scope import C_TERMS, DELIVERY, DESTINATION, FREIGHT, ORIGIN, PICKUP, charge_scope, incoterm_code
 
-COMPONENTS = (PICKUP, ORIGIN, FREIGHT, DESTINATION)
+COMPONENTS = (PICKUP, ORIGIN, FREIGHT, DESTINATION, DELIVERY)
 CHARGE_COMPONENTS = {
     "OCEAN_FREIGHT": (FREIGHT,), "BAF": (FREIGHT,), "GRI": (FREIGHT,),
     "ORIGIN_THC": (ORIGIN,), "EXPORT_CUSTOMS_CLEARANCE": (ORIGIN,),
     "DESTINATION_THC": (DESTINATION,), "DELIVERY_ORDER": (DESTINATION,),
-    "INLAND_HAULAGE": (PICKUP,), "DOCUMENTATION": (ORIGIN, DESTINATION),
+    "INLAND_HAULAGE": (PICKUP, DELIVERY), "DOCUMENTATION": (ORIGIN, DESTINATION),
     "ISPS": (ORIGIN, DESTINATION), "ENS": (FREIGHT, ORIGIN),
 }
+# Charges whose component is corrected to a default when the stated one is not a valid choice. Inland haulage
+# was pre-carriage only before DELIVERY existed; the extraction contract cannot state DELIVERY, so only an
+# explicit DELIVERY (set by the operator) keeps a haulage line on the on-carriage side.
+DEFAULT_COMPONENT = {"INLAND_HAULAGE": PICKUP}
 
 
 def resolve_component(charge_code, component):
     choices = CHARGE_COMPONENTS.get(charge_code, ())
-    if len(choices) == 1:
-        return choices[0], "COMPONENT_CORRECTED" if component != choices[0] else None
     if component in choices:
         return component, None
+    default = choices[0] if len(choices) == 1 else DEFAULT_COMPONENT.get(charge_code)
+    if default is not None:
+        return default, "COMPONENT_CORRECTED"
     return None, "COMPONENT_UNRESOLVED"
 
 # Exact match only: trailing newlines, leading zeros or other prefixes fail closed.
@@ -39,9 +44,10 @@ def normalize_components(components) -> list[str]:
     return sorted(values)
 
 
-def requested_components(incoterm, customer_role, *, has_pickup_address) -> list[str]:
+def requested_components(incoterm, customer_role, *, has_pickup_address, has_delivery_address=False) -> list[str]:
     """Snapshot stored on new RFQ drafts: the charge scope the RFQ e-mail requests."""
-    return normalize_components(charge_scope(incoterm, customer_role, has_pickup_address=has_pickup_address).components)
+    return normalize_components(charge_scope(incoterm, customer_role, has_pickup_address=has_pickup_address,
+                                             has_delivery_address=has_delivery_address).components)
 
 
 def _v3_components(incoterm):
@@ -55,12 +61,14 @@ def _v3_components(incoterm):
     return (FREIGHT, ORIGIN, DESTINATION)
 
 
-def legacy_requested_components(template_version, incoterm, customer_role, *, has_pickup_address) -> list[str]:
+def legacy_requested_components(template_version, incoterm, customer_role, *, has_pickup_address,
+                                 has_delivery_address=False) -> list[str]:
     """Requested scope of an RFQ without a stored snapshot, by template version.
 
     v1/v2: freight + origin + destination. v3: freight + incoterm-specific charges (customer assumed to arrange
     main carriage). v4: `charge_scope(incoterm, customer_role)` (no pickup-address rule yet). v5: `charge_scope`
-    with address-dependent pickup on FCA/FOB only. v6 extends seller pickup to C- and D-terms.
+    with address-dependent pickup on FCA/FOB only. v6 extends seller pickup to C- and D-terms. v7 adds
+    address-dependent on-carriage (DELIVERY) where the customer pays destination; v1-v6 never requested it.
     """
     match = _TEMPLATE_VERSION.fullmatch(template_version) if isinstance(template_version, str) else None
     if match is None:
@@ -76,5 +84,8 @@ def legacy_requested_components(template_version, incoterm, customer_role, *, ha
         has_pickup_address = has_pickup_address and incoterm_code(incoterm) in ("FCA", "FOB")
     if version in (5, 6):
         return requested_components(incoterm, customer_role, has_pickup_address=has_pickup_address)
+    if version == 7:
+        return requested_components(incoterm, customer_role, has_pickup_address=has_pickup_address,
+                                    has_delivery_address=has_delivery_address)
     # Later templates always store the snapshot; never guess their rules.
     raise ValueError("Unknown RFQ template version")

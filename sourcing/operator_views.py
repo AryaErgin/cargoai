@@ -78,7 +78,8 @@ def quote_detail(session, tenant_id, quote_id):
     scope = rfq.requested_components
     if scope is None:
         scope = legacy_requested_components(rfq.template_version, request.incoterm, request.customer_role,
-                                            has_pickup_address=bool(request.pickup_address))
+                                            has_pickup_address=bool(request.pickup_address),
+                                            has_delivery_address=bool(request.delivery_address))
     return {**_quote(session, quote, rfq, request), "rfq_id": str(rfq.id), "quote_request_id": str(request.id),
             "reply_text": msg.reply_text if msg else None, "message_id": str(msg.id) if msg else None,
             "requested_components": scope, "extraction_attempts": quote.extraction_attempts,

@@ -3,6 +3,10 @@
 Only the shipment facts the user approved for carriers are accepted (Q5): POL/POD, equipment type and
 count, general commodity, gross weight, cargo-ready date, incoterm and DG status. The context type has
 no field for customer identity, sell/target price, other carriers or rate history, so they cannot leak.
+
+v7 (door-to-door) adds the consignee delivery address and the on-carriage line, both only when the scope
+requests DELIVERY. Whenever DELIVERY is not requested the output is byte-identical to v6. Stored RFQs keep
+their rendered subject/body and `template_version`; they are never re-rendered.
 """
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -10,13 +14,13 @@ from decimal import ROUND_HALF_UP, Decimal
 from pricing.charge_scope import (
     ChargeScope, normalize_customer_role, charge_scope, incoterm_code,
     requested_charge_lines, BUYER_ARRANGES_CARRIAGE, CUSTOMER_ROLES, C_TERMS,
-    DEFAULT_CHARGE_LINES, DESTINATION, DESTINATION_DDP_LINE, DESTINATION_EXCL_DUTIES_LINE,
+    DEFAULT_CHARGE_LINES, DELIVERY, DELIVERY_LINE, DESTINATION, DESTINATION_DDP_LINE, DESTINATION_EXCL_DUTIES_LINE,
     DESTINATION_LINE, FREIGHT, FREIGHT_LINES, FREIGHT_PAID_BY_SELLER,
     ORIGIN, ORIGIN_LINE, PICKUP, PICKUP_LINE,
     SELLER_ARRANGES_CARRIAGE, TRAILING_LINES, single_line,
 )
 
-TEMPLATE_VERSION = "rfq_ocean_fcl_en_v6"
+TEMPLATE_VERSION = "rfq_ocean_fcl_en_v7"
 NOT_SPECIFIED = "Not specified"
 # Optional cargo facts the customer may not know yet; the draft is still created (v2).
 TO_BE_ADVISED = "To be advised"
@@ -46,6 +50,8 @@ class RFQContext:
     customer_role: str | None = None
     # Shipper pickup address (v5). Printed only when the scope requests pre-carriage (PICKUP).
     pickup_address: str | None = None
+    # Consignee delivery address (v7). Printed only when the scope requests on-carriage (DELIVERY).
+    delivery_address: str | None = None
 
 
 def _place(name, locode):
@@ -99,7 +105,9 @@ def render_rfq(context: RFQContext) -> tuple[str, str]:
     if context.response_due_at.tzinfo is None:
         raise ValueError("response_due_at must be timezone-aware")
     pickup_address = single_line(context.pickup_address)
-    scope = charge_scope(context.incoterm, context.customer_role, has_pickup_address=pickup_address is not None)
+    delivery_address = single_line(context.delivery_address)
+    scope = charge_scope(context.incoterm, context.customer_role, has_pickup_address=pickup_address is not None,
+                         has_delivery_address=delivery_address is not None)
     if not scope.rfq_required:
         raise ValueError(scope.note)
     intro = ("Please quote your best ocean FCL rate for the shipment below." if FREIGHT in scope.components
@@ -118,6 +126,7 @@ def render_rfq(context: RFQContext) -> tuple[str, str]:
         *([f"Pickup address: {pickup_address}"] if pickup_address and PICKUP in scope.components else []),
         f"Port of loading (POL): {origin}",
         f"Port of discharge (POD): {destination}",
+        *([f"Delivery address: {delivery_address}"] if delivery_address and DELIVERY in scope.components else []),
         f"Equipment: {equipment}",
         f"Commodity: {single_line(context.commodity) or TO_BE_ADVISED}",
         f"Gross weight: {format_gross_weight(context.gross_weight_kg, context.container_count)}",

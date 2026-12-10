@@ -14,13 +14,15 @@ from sourcing.corrections import ReasonCode, line_values, quote_values, record_c
 from sourcing.events import record_event
 from sourcing.exceptions import InvalidSourcingRequest, InvalidTransition, SourcingConflict, SourcingNotFound
 from sourcing.extraction_validation import quote_context, validate_quote
-from sourcing.quote_contract import Basis, ChargeCode, Component, Currency, Equipment
+from sourcing.quote_contract import Basis, ChargeCode, Currency, Equipment
 from sourcing.provenance import register_message_line
 from sourcing.service import _now, _pricing_request, command
 
 AmountText = Annotated[str, Field(strict=True, min_length=1, max_length=50)]
 ShortText = Annotated[str, Field(max_length=255)]
 TransitDays = Annotated[int, Field(strict=True, ge=0, le=2147483647)]
+# The extraction contract (quote_contract.Component) cannot state DELIVERY; the operator can (0013, on-carriage).
+Component = Literal["PICKUP", "ORIGIN", "FREIGHT", "DESTINATION", "DELIVERY", "UNKNOWN"]
 EDITABLE = ("NEEDS_REVIEW", "EXTRACTION_FAILED")
 
 

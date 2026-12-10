@@ -35,7 +35,8 @@ QUOTE_CHANNEL = enumeration("quote_channel", "EMAIL", "MANUAL_ENTRY", "PORTAL", 
 CARRIER_QUOTE_STATUS = enumeration("carrier_quote_status", "PENDING_EXTRACTION", "EXTRACTION_FAILED", "NEEDS_REVIEW",
                                    "APPROVED", "REJECTED", "DECLINED")
 # Same literals as the sourcing.rfq_template component constants.
-CHARGE_COMPONENT = enumeration("charge_component", "PICKUP", "ORIGIN", "FREIGHT", "DESTINATION")
+# DELIVERY (on-carriage from POD to the consignee) was added by migration 0013.
+CHARGE_COMPONENT = enumeration("charge_component", "PICKUP", "ORIGIN", "FREIGHT", "DESTINATION", "DELIVERY")
 QUOTE_LINE_STATUS = enumeration("quote_line_status", "PROPOSED", "EDITED", "ACCEPTED", "DISCARDED")
 QUOTE_LINE_SOURCE = enumeration("quote_line_source", "EXTRACTED", "MANUAL", "SUBMITTED")
 # Door-to-door inland haulage tariffs and service fees (migration 0012).
@@ -48,3 +49,6 @@ SERVICE_FEE_CODE = enumeration("service_fee_code", "EXPORT_CUSTOMS_CLEARANCE")
 SERVICE_FEE_BASIS = enumeration("service_fee_basis", "PER_SHIPMENT")
 # Tenant setting (plan 4.1 #6): inland haulage and customs service fees shown excl. VAT with a note by default.
 INLAND_FEES_VAT_DISPLAY = enumeration("inland_fees_vat_display", "EXCLUDED_WITH_NOTE", "INCLUDED")
+# Door-to-door quotes and customer drafts (migration 0013).
+QUOTE_KIND = enumeration("quote_kind", "PORT_TO_PORT", "DOOR_TO_DOOR")
+CUSTOMER_DRAFT_KIND = enumeration("customer_draft_kind", "CARRIER_OFFER", "DOOR_TO_DOOR")

@@ -25,7 +25,7 @@ function shape<S extends Record<string, Parser<unknown>>>(fields: S): Parser<{[K
 
 export const matchStates = ["UNMATCHED", "AMBIGUOUS", "MATCHED", "IGNORED"] as const;
 export const quoteStates = ["PENDING_EXTRACTION", "EXTRACTION_FAILED", "NEEDS_REVIEW", "APPROVED", "REJECTED", "DECLINED"] as const;
-export const components = ["PICKUP", "ORIGIN", "FREIGHT", "DESTINATION"] as const;
+export const components = ["PICKUP", "ORIGIN", "FREIGHT", "DESTINATION", "DELIVERY"] as const;
 export const severities = ["BLOCKING", "ACK", "INFO"] as const;
 const rfqState = choice(["DRAFT", "APPROVED", "SENT", "REPLIED", "CLOSED", "CANCELLED"]);
 const method = nullable(choice(["REFERENCE_CODE", "IN_REPLY_TO", "MANUAL"]));

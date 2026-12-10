@@ -7,7 +7,7 @@ import re
 from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, coordinate_to_tuple, get_column_letter
 
-from sourcing.charge_components import CHARGE_COMPONENTS
+from sourcing.charge_components import CHARGE_COMPONENTS, DEFAULT_COMPONENT
 from sourcing.inbound_files import FileRejected
 from sourcing.llm_budget import LlmBudgetExhausted, LlmLimitReached, limit_issue
 from sourcing.lane_check import text_matches_location
@@ -210,7 +210,7 @@ def read_tariff(content, context, *, mapper=None):
                 local = local_charge(grid[mapping.header_row].get(col, {}).get("text", ""))
                 basis = local[1] if local else "PER_CONTAINER"
                 parts = CHARGE_COMPONENTS.get(code, ())
-                result["lines"].append({"raw_label": grid[mapping.header_row][col]["text"][:255] if local else code, "charge_code": code, "component": parts[0] if len(parts) == 1 else "UNKNOWN",
+                result["lines"].append({"raw_label": grid[mapping.header_row][col]["text"][:255] if local else code, "charge_code": code, "component": parts[0] if len(parts) == 1 else DEFAULT_COMPONENT.get(code, "UNKNOWN"),
                     "amount_text": cell["text"], "currency": currency, "basis": basis,
                     "equipment_code": context["equipment_code"], "quoted_pol_text": origin, "quoted_pod_text": destination,
                     "all_in": False, "evidence": cell["text"]})
