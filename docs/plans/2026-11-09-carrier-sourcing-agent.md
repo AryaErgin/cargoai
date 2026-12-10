@@ -739,7 +739,7 @@ Out of scope (phase 2):
 
 | Area | Finding | Consequence |
 | --- | --- | --- |
-| Migrations | Chain `0005_sourcing` <- `0006_rfq_sender` <- `0007_customer_role` (tenants.tenant_type, tenants.default_customer_role, quote_requests.customer_role). | `0008_carrier_replies.py`, `revision = "0008_replies"`, `down_revision = "0007_customer_role"`. |
+| Migrations | Chain `0005_sourcing` <- `0006_rfq_sender` <- `0007_customer_role` (tenants.tenant_type, tenants.default_customer_role, quote_requests.customer_role). | `0009_carrier_replies.py`, `revision = "0008_replies"`, `down_revision = "0007_customer_role"`. |
 | Charge scope | `sourcing/rfq_template.charge_scope(incoterm, customer_role) -> ChargeScope(components, lines, rfq_required, ...)`. Components are a subset of `PICKUP/ORIGIN/FREIGHT/DESTINATION`. Template is `rfq_ocean_fcl_en_v4`. A scope can lack `FREIGHT` (BUYER + C-term gives DESTINATION only; SELLER + FCA/FOB gives ORIGIN only). | The RFQ must snapshot the requested components. Validation compares extracted lines against that snapshot. Scopes without freight need a decision (P2-Q1). |
 | RFQ storage | `carrier_rfqs` has no requested-scope column. Legacy rows exist from v1-v4 templates. | Add `requested_components`. Derive it deterministically for legacy rows (18.4.1). |
 | Status bug | `get_sourcing_status` counts `rfqs_sent` as `sent_at is not None`, so an RFQ cancelled after sending still counts as sent. `replies_received` counts only status `REPLIED`. | Fix in task P2-B1 (semantics in 18.13). |
@@ -788,7 +788,7 @@ Out of scope (phase 2):
      pollution.
 10. **New check on the requested charge scope**, using the incoterm and customer_role scope (18.8).
 
-### 18.4 Data model: migration `0008_carrier_replies.py`
+### 18.4 Data model: migration `0009_carrier_replies.py`
 
 Hand-written like 0005. Named constraints follow the `Base.metadata` convention. Composite tenant FKs are
 named `fk_<col>_<table>_tenant`. Order: alter `carrier_rfqs` first (SQLite batch mode; it has no FK
@@ -1306,7 +1306,7 @@ Everything lives in one helper, `sourcing/status_counts.rfq_counts(rfqs, replied
 ### 18.14 Module / file list
 
 New:
-- `migrations/versions/0008_carrier_replies.py`: 18.4.
+- `migrations/versions/0009_carrier_replies.py`: 18.4.
 - `database/repositories/carrier_reply_repository.py`: tenant-scoped messages, quotes, lines and events;
   lookups by checksum, message_id and reference code; queue queries.
 - `sourcing/inbound.py`: pasted-text normalization and checksums.
@@ -1368,7 +1368,17 @@ Modified:
 ### 18.16 Tasks (ordered; one developer pass each)
 
 Labels: [B] backend-developer, [F] frontend-developer, [T] test-engineer, [R] code-reviewer.
-P2-B1 and P2-F1 do not depend on the rest and can go first.
+P2-B0 (added 2026-12-10, see 18.21) goes first; P2-B1 and P2-F1 do not depend on the rest.
+
+**P2-B0 [B+F] Charge-scope rule changes (18.21), template `rfq_ocean_fcl_en_v5`.**
+- `quote_requests.pickup_address` (nullable, single line, max 500) via migration `0008_pickup_address`;
+  `StartSourcing.pickup_address`; part of the fingerprint; review form field "Pickup address (optional)"
+  with the same "no customer names" hint as commodity. Phase 2a reply tables therefore move to **0009**.
+- RFQ shows `Pickup address: ...` when set. SELLER + FCA/FOB adds the `PICKUP` component/line only when a
+  pickup address is present; BUYER + EXW keeps PICKUP always (unchanged).
+- DDP (SELLER): destination line becomes "Destination local charges and import customs clearance service
+  fee (import duties, taxes and government fees excluded)".
+- Python + TS case table and tests updated; golden v4 texts change only where the rules changed.
 
 **P2-B1 [B] Status-count fix (18.13).** `sourcing/status_counts.py`, `get_sourcing_status`,
 `_request_summary`, `api/sourcing.py` allowlist plus `rfqs_cancelled`.
@@ -1385,7 +1395,7 @@ P2-B1 and P2-F1 do not depend on the rest and can go first.
   "unexpected".
 - Existing tests pass after label updates. `npx tsc --noEmit` is clean.
 
-**P2-B2 [B] Enums, models, migration 0008, seed charge type, scope snapshot.**
+**P2-B2 [B] Enums, models, migration 0009, seed charge type, scope snapshot.**
 *Acceptance:*
 - `upgrade head`, `downgrade 0007_customer_role`, `upgrade` all succeed on temp SQLite.
 - Downgrade raises once a `sourcing_events` row exists.
@@ -1688,7 +1698,7 @@ safety. Fix every "must fix".
 2. **P2-Q1b Partial-scope rates -> never silently reused.** Replaces the "scope only in rate notes" mitigation:
    - Rates created from an approved quote store their covered components in a structured, nullable column
      `rates.charge_components` (JSON sorted list of PICKUP/ORIGIN/FREIGHT/DESTINATION; NULL = legacy/manual
-     rate, treated as "unknown coverage", no warning). Migration 0008 adds it.
+     rate, treated as "unknown coverage", no warning). Migration 0009 adds it.
    - Pricing stays deterministic. The requested scope of a pricing request is `charge_scope(incoterm,
      customer_role).components`; move `charge_scope` and its constants to a neutral pure module
      (`pricing/charge_scope.py` or `shared/charge_scope.py`, re-exported by `sourcing/rfq_template.py`) so
@@ -1960,7 +1970,7 @@ Goal: every operator change to extracted values is stored for audit and accuracy
 - Comparison misread as a recommendation: label, no default selection, partial-scope rows flagged.
 - Stale offers: validity shown in comparison and reminders; expired offers are already BLOCKING (18.20 #5).
 
-### 19.12 Open questions
+### 19.12 Open questions (answered 2026-12-10, see 19.13)
 1. **19-Q1 File storage:** keep attachment/image bytes in the DB (`LargeBinary`, proposed: tenant-scoped,
    purge in one place) or on disk/object storage?
 2. **19-Q2 LLM provider and images:** sending attachments and screenshots (may show names/phone numbers)
@@ -1968,3 +1978,24 @@ Goal: every operator change to extracted values is stored for audit and accuracy
 3. **19-Q3 Customer draft content:** total sell price only (proposed) or a per-component sell breakdown
    (needs a deterministic rule to spread markup)? Quote validity = rate `valid_to` (proposed) or capped
    at N days?
+
+### 18.21 User decisions (2026-12-10, second round)
+
+1. **SELLER + FCA/FOB pre-carriage:** if the request has a pickup address, the RFQ adds a separate
+   "pre-carriage / pickup" line (and shows the address); otherwise not. Implemented in P2-B0.
+2. **DDP:** carriers quote only the customs clearance service fee; import duties, taxes and government fees
+   are marked as excluded. Implemented in P2-B0.
+3. Migration renumbering caused by P2-B0: `0008_pickup_address`, phase-2a reply tables `0009`, phase 2b
+   `0010`/`0011` (Section 19 numbers shift by one).
+
+### 19.13 User decisions on 19.12 (2026-12-10)
+
+1. **19-Q1 Storage:** attachment and image bytes are stored in the database for now, with size limits
+   (per file and per message; limits configurable, enforced before reading the whole body).
+2. **19-Q2 Images to the LLM:** before an image/scanned page is sent to the LLM the operator must tick
+   "no personal data / cropped". Without that confirmation the extraction call is refused
+   (`PII_CONFIRMATION_REQUIRED`); the confirmation (timestamp, channel) is stored as an event.
+3. **19-Q3 Customer quotation layout:** a tenant setting `quote_presentation`
+   (`GROUPED` default | `TOTAL_ONLY` | `ITEMIZED`). Default grouped breakdown: freight, origin charges,
+   destination charges, excluded items. Markup is applied per group deterministically (Decimal). Carrier
+   name and buy price never appear in any layout (enforced by the draft content check).

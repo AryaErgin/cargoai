@@ -1,6 +1,8 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from io import StringIO
+import os
+from pathlib import Path
 import subprocess
 import sys
 from uuid import UUID, uuid4
@@ -77,6 +79,34 @@ def test_schema_migration_and_no_drift(engine):
     assert set(inspect(engine).get_table_names()) == TABLES | {"alembic_version"}
     with engine.connect() as connection:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
+
+
+def test_constraint_and_index_names_are_unique():
+    """PostgreSQL rule: names are unique per table, and PK/UNIQUE/index names (backed by indexes) are unique per
+    schema. Duplicates fail PostgreSQL migrations and make SQLite drift checks hash-seed dependent."""
+    from sqlalchemy import PrimaryKeyConstraint, UniqueConstraint
+    schema_wide = {}
+    for table in Base.metadata.tables.values():
+        local = set()
+        for item in [*table.constraints, *table.indexes]:
+            name = item.name if isinstance(item.name, str) else None
+            if not name:
+                continue
+            assert name not in local, f"{name} used twice on {table.name}"
+            local.add(name)
+            if isinstance(item, (PrimaryKeyConstraint, UniqueConstraint)) or item in table.indexes:
+                assert name not in schema_wide, f"{name} used by {schema_wide[name]} and {table.name}"
+                schema_wide[name] = table.name
+
+
+@pytest.mark.parametrize("seed", ["11"])  # reproduced the failure before the fix
+def test_schema_drift_check_is_hash_seed_independent(seed):
+    """Regression for the flaky no-drift test: run it in fresh processes with fixed hash seeds."""
+    env = {**os.environ, "PYTHONHASHSEED": seed, "OPENAI_API_KEY": "offline-test-placeholder"}
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                             f"{__file__}::test_schema_migration_and_no_drift"],
+                            env=env, capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
+    assert result.returncode == 0, result.stdout[-2000:]
 
 
 def test_model_import_registers_history_guards_in_fresh_process():

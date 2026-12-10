@@ -111,7 +111,9 @@ def upgrade():
     sa.ForeignKeyConstraint(['tenant_id'], ['tenants.id'], name=op.f('fk_location_groups_tenant_id_tenants')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_location_groups')),
     sa.UniqueConstraint('tenant_id', 'id', name=op.f('uq_location_groups_tenant_id')),
-    sa.UniqueConstraint('tenant_id', 'name', name=op.f('uq_location_groups_tenant_id'))
+    # Fixed 2026-12-10: was a duplicate of the name above (PostgreSQL rejected it; SQLite reflection was
+    # nondeterministic). Existing SQLite databases keep the old cosmetic name; behaviour is identical.
+    sa.UniqueConstraint('tenant_id', 'name', name=op.f('uq_location_groups_tenant_id_name'))
     )
     op.create_index(op.f('ix_location_groups_tenant_id'), 'location_groups', ['tenant_id'], unique=False)
     op.create_table('suppliers',

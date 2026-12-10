@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import ForeignKey, String, Text, Numeric, Uuid, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import conv
 
 from database.base import Base, UUIDPrimaryKey, Timestamps, CreatedAt, TenantOwned, owned, tenant_fk
 from database.models.enums import LOCATION_TYPE
@@ -29,7 +30,9 @@ class LocationAlias(UUIDPrimaryKey, CreatedAt, Base):
 
 class LocationGroup(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     __tablename__ = "location_groups"
-    __table_args__ = (*owned(), UniqueConstraint("tenant_id", "name"))
+    # Explicit name: the "uq_<table>_<column_0>" convention would give this and owned()'s (tenant_id, id)
+    # constraint the same name, which PostgreSQL rejects and SQLite reflection pairs up nondeterministically.
+    __table_args__ = (*owned(), UniqueConstraint("tenant_id", "name", name=conv("uq_location_groups_tenant_id_name")))
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
 
