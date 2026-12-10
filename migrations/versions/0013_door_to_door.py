@@ -47,6 +47,9 @@ def upgrade():
 
 def downgrade():
     if not op.get_context().as_sql:
+        # Not checked: rates.charge_components containing DELIVERY. Older code never reads it as an enum
+        # (pricing takes a set difference, customer drafts iterate their known legs), so such rows are
+        # harmless; the DELIVERY quote lines that produce them already block this downgrade.
         for query, what in (
                 ("SELECT 1 FROM quotes WHERE quote_kind = 'DOOR_TO_DOOR'", "a door-to-door quote exists"),
                 ("SELECT 1 FROM customer_quotation_drafts WHERE draft_kind = 'DOOR_TO_DOOR' OR carrier_quote_id IS NULL",
@@ -54,7 +57,11 @@ def downgrade():
                 ("SELECT 1 FROM carrier_quote_lines WHERE component = 'DELIVERY'", "a DELIVERY quote line exists"),
                 # Older code cannot read a stored DELIVERY scope snapshot.
                 ("SELECT 1 FROM carrier_rfqs WHERE CAST(requested_components AS TEXT) LIKE '%DELIVERY%'",
-                 "an RFQ requests DELIVERY")):
+                 "an RFQ requests DELIVERY"),
+                # Dropping the column would silently lose operator-entered addresses (also where no RFQ
+                # requested DELIVERY, e.g. SELLER FOB). Added in B3b before 0013 was deployed anywhere.
+                ("SELECT 1 FROM quote_requests WHERE delivery_address IS NOT NULL",
+                 "a quote request has a delivery address")):
             if op.get_bind().execute(sa.text(query + " LIMIT 1")).first():
                 raise RuntimeError(f"Cannot downgrade while {what}")
     with checked_batch():

@@ -4,7 +4,8 @@ from datetime import date, datetime, timezone
 import re
 
 from sourcing.amount_text import AMBIGUOUS, parse_amount_text
-from sourcing.charge_components import CHARGE_COMPONENTS, resolve_component
+from sourcing.charge_components import (CHARGE_COMPONENTS, INLAND_SIDE_UNCONFIRMED, inland_side_unconfirmed,
+                                        resolve_component)
 from sourcing.lane_check import text_matches_location
 
 
@@ -51,9 +52,13 @@ def _line_issues(line, snapshot, reply, line_id):
     if code not in snapshot.get("charge_codes", CHARGE_COMPONENTS) or code not in CHARGE_COMPONENTS:
         add("UNMAPPED_CHARGE")
     else:
-        component, correction = resolve_component(code, line.get("component"))
+        requested, confirmed = snapshot["requested_components"], line.get("component_confirmed", False)
+        component, correction = resolve_component(code, line.get("component"), requested=requested,
+                                                  confirmed=confirmed)
         if correction:
             add(correction, "INFO" if component else "BLOCKING")
+        if inland_side_unconfirmed(code, requested=requested, confirmed=confirmed):
+            errors.append(issue(INLAND_SIDE_UNCONFIRMED, "ACK", line_id, charge_code=code))
         if component and line.get("status") == "ACCEPTED" and component not in snapshot["requested_components"]:
             if line.get("mandatory", True):
                 add("COMPONENT_NOT_REQUESTED")
@@ -90,7 +95,9 @@ def validate_lines_pure(lines, reply_text, rfq_snapshot):
         evidence_text = " ".join(line["source_text"].split()) if "source_text" in line else reply
         issues.extend(_line_issues(line, snapshot, evidence_text, line_id))
         if status == "ACCEPTED":
-            component, _ = resolve_component(line.get("charge_code"), line.get("component"))
+            component, _ = resolve_component(line.get("charge_code"), line.get("component"),
+                                             requested=snapshot["requested_components"],
+                                             confirmed=line.get("component_confirmed", False))
             equipment = line.get("equipment_code") or snapshot.get("equipment_code")
             key = (line.get("charge_code"), component, equipment, line.get("basis"))
             accepted.append((line, line_id, key))

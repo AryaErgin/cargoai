@@ -406,3 +406,39 @@ describe("Pickup address", () => {
     expect(pickupInput().value).toBe("New street 2");
   });
 });
+
+describe("Delivery address", () => {
+  const deliveryInput = () => screen.getByLabelText("Teslim adresi (kapı)") as HTMLInputElement;
+
+  it("starts empty with a carrier-facing hint", async () => {
+    extraction = { ...extracted, delivery_location: "Hamburg" };
+    await extractOnly();
+    expect(deliveryInput().value).toBe("");
+    expect(deliveryInput().maxLength).toBe(500);
+    expect(document.getElementById(deliveryInput().getAttribute("aria-describedby") ?? "")?.textContent)
+      .toMatch(/Yalnız adres; firma adı yazmayın/);
+  });
+
+  it("sends the trimmed address to sourcing only, never to pricing", async () => {
+    await extractOnly();
+    fireEvent.change(deliveryInput(), { target: { value: "  Hafenstrasse 12, Hamburg  " } });
+    await calculate();
+    expect(bodyOf("/quote/spot")).not.toHaveProperty("delivery_address");
+    expect(bodyOf("/quote/spot")).not.toHaveProperty("has_delivery_address");
+    fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
+    await screen.findByText(/3 RFQ drafts prepared/);
+    expect(bodyOf("/sourcing/requests").delivery_address).toBe("Hafenstrasse 12, Hamburg");
+    expect(bodyOf("/sourcing/requests")).not.toHaveProperty("pickup_address");
+  });
+
+  it("omits an empty address and clears the panel when edited", async () => {
+    await calculateWithoutRate();
+    fireEvent.change(deliveryInput(), { target: { value: "Dock 4" } });
+    expect(screen.queryByRole("region", { name: "Carrier sourcing" })).toBeNull();
+    fireEvent.change(deliveryInput(), { target: { value: "   " } });
+    await calculate();
+    fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
+    await screen.findByText(/3 RFQ drafts prepared/);
+    expect(bodyOf("/sourcing/requests")).not.toHaveProperty("delivery_address");
+  });
+});

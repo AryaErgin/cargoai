@@ -93,7 +93,11 @@ def normalize_customer_role(role):
 def charge_scope(incoterm, customer_role=None, *, has_pickup_address=False, has_delivery_address=False) -> ChargeScope:
     role = normalize_customer_role(customer_role)
     code = incoterm_code(incoterm)
-    delivery = bool(has_delivery_address)  # only ever combined with a scope where the customer pays destination
+    # DELIVERY (on-carriage) is only ever combined with a scope where the customer pays destination charges:
+    # BUYER EXW/FCA/FOB/C-terms, SELLER DAP/DPU/DDP, and also the default branch at the end (UNKNOWN role, or no /
+    # ambiguous / other incoterm such as SELLER FAS), which asks both sides and therefore adds DELIVERY too when a
+    # delivery address is given (plan 4.1 decision #4).
+    delivery = bool(has_delivery_address)
     if role == "BUYER":
         if code == "EXW":
             return _scope(code, role, (FREIGHT, PICKUP, ORIGIN, DESTINATION), delivery=delivery)
@@ -123,7 +127,8 @@ def charge_scope(incoterm, customer_role=None, *, has_pickup_address=False, has_
         if code == "DDP":
             return _scope(code, role, (FREIGHT, *origin, DESTINATION), destination_line=DESTINATION_DDP_LINE,
                           delivery=delivery)
-    # UNKNOWN role, or a term without an explicit rule / none / ambiguous: ask both sides (v2 wording).
+    # UNKNOWN role, or a term without an explicit rule / none / ambiguous: ask both sides (v2 wording), including
+    # DELIVERY when a delivery address is given (decision #4).
     return ChargeScope(code, role, (FREIGHT, ORIGIN, DESTINATION, *((DELIVERY,) if delivery else ())),
                        (*FREIGHT_LINES, *DEFAULT_CHARGE_LINES, *((DELIVERY_LINE,) if delivery else ()), *TRAILING_LINES),
                        True)

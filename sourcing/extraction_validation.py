@@ -5,7 +5,7 @@ import re
 from sqlalchemy import select
 
 from database.base import utcnow
-from database.models import CarrierReplyDocument, ChargeType, EquipmentType, QuoteLineSource
+from database.models import CarrierReplyDocument, ChargeType, EquipmentType, ExtractionCorrection, QuoteLineSource
 from database.repositories import carrier_reply_repository as replies
 from database.repositories.reference_repository import location_names
 from database.repositories.sourcing_repository import get_carrier_rfq, get_quote_request
@@ -35,6 +35,16 @@ def quote_context(session, tenant_id, quote):
     return rfq, request, scope
 
 
+def _confirmed_components(session, tenant_id, quote):
+    """(line id, component) pairs the operator explicitly set (an edited or manually added line's component).
+
+    The stored component of an extracted line is otherwise the extractor's guess or a validation default.
+    """
+    return set(session.execute(select(ExtractionCorrection.quote_line_id, ExtractionCorrection.after_value).where(
+        ExtractionCorrection.tenant_id == tenant_id, ExtractionCorrection.carrier_quote_id == quote.id,
+        ExtractionCorrection.field == "component", ExtractionCorrection.quote_line_id.is_not(None))).all())
+
+
 def validate_quote(session, tenant_id, quote, *, now=None):
     from sourcing.outliers import outlier_issues
 
@@ -58,12 +68,14 @@ def validate_quote(session, tenant_id, quote, *, now=None):
         if docs:
             sources = {source.quote_line_id: source for source in session.scalars(select(QuoteLineSource).where(
                 QuoteLineSource.tenant_id == tenant_id, QuoteLineSource.document_id.in_(docs)))}
+    confirmed = _confirmed_components(session, tenant_id, quote)
     grids = {}
     for line in lines:
         fields = {name: getattr(line, name) for name in (
             "id", "status", "line_source", "amount_text", "currency", "basis", "component", "mandatory",
             "all_in", "evidence", "quoted_pol_text", "quoted_pod_text")}
         fields["charge_code"] = line.charge_type_code
+        fields["component_confirmed"] = (line.id, line.component) in confirmed
         fields["equipment_code"] = (session.get(EquipmentType, line.equipment_type_id).canonical_code
                                     if line.equipment_type_id else line.equipment_code_text)
         source = sources.get(line.id)
@@ -106,7 +118,8 @@ def validate_quote(session, tenant_id, quote, *, now=None):
             line.amount = parsed
         elif parsed != AMBIGUOUS:
             line.amount = None
-        component, _ = resolve_component(line.charge_type_code, line.component)
+        component, _ = resolve_component(line.charge_type_code, line.component, requested=scope,
+                                         confirmed=(line.id, line.component) in confirmed)
         line.component = component
         if line.currency and re.fullmatch(r"[A-Z]{3}", line.currency) and line.currency != request.requested_currency:
             try:

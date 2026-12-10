@@ -18,6 +18,9 @@ type Shipment = {
   customer_role: string;
   // Sourcing-only: shared with carriers when pre-carriage is requested (e.g. SELLER + FCA/FOB).
   pickup_address: string;
+  // Sourcing-only: door delivery address, shared with carriers when on-carriage is requested. Not sent to
+  // /quote/spot (door-to-door pricing is a later group).
+  delivery_address: string;
 };
 
 function initialWeight(value: unknown): string {
@@ -38,6 +41,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
     // Never prefilled from parser output: an LLM-extracted place could silently add pre-carriage to the
     // carrier RFQ and share unreviewed text with carriers. The operator types it deliberately.
     pickup_address: "",
+    delivery_address: "",
   });
   const [lookups, setLookups] = useState<Lookups | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -120,7 +124,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
     const submittedRevision = ++revision.current;
     setLoading(true);
     const { commodity, gross_weight_kg: grossWeight, customer_role: customerRole,
-      pickup_address: pickupAddress, ...pricingFields } = shipment;
+      pickup_address: pickupAddress, delivery_address: deliveryAddress, ...pricingFields } = shipment;
     const payload = {
       ...pricingFields, container_count: Number(shipment.container_count), dangerous_goods: shipment.dangerous_goods === "true",
       customer_id: shipment.customer_id || null, incoterm: shipment.incoterm || null,
@@ -141,7 +145,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
         setSourcing({
           revision: submittedRevision,
           request: buildSourcingRequest({ ...payload, commodity, gross_weight_kg: invalidWeight ? null : grossWeight, customer_role: role,
-            pickup_address: pickupAddress }),
+            pickup_address: pickupAddress, delivery_address: deliveryAddress }),
           blockedReason: invalidWeight ? "Correct the gross weight before requesting carrier rates."
             : notice?.kind === "rfq_not_required" ? notice.message : null,
         });
@@ -198,6 +202,11 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
           <label>Pickup address (optional)<input maxLength={500} value={shipment.pickup_address} aria-describedby="pickup-hint"
             onChange={event => edit("pickup_address", event.target.value)} /></label>
           <span id="pickup-hint" className="input-hint">Shared with carriers when pickup / pre-carriage is requested. Do not include customer names.</span>
+        </div>
+        <div className="review-field">
+          <label>Teslim adresi (kapı)<input maxLength={500} value={shipment.delivery_address} aria-describedby="delivery-hint"
+            onChange={event => edit("delivery_address", event.target.value)} /></label>
+          <span id="delivery-hint" className="input-hint">Yalnız adres; firma adı yazmayın (taşıyıcı görür).</span>
         </div>
         <div className="review-field">
           <label>Gross weight (kg, optional)<input inputMode="decimal" value={shipment.gross_weight_kg}

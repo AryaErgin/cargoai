@@ -154,9 +154,11 @@ def add_quote_line(session, tenant_id, quote_id, payload, *, channel="CLI", now=
         line_no=replies.next_line_no(session, tenant_id, quote.id), line_source="MANUAL", status="EDITED", **values)
     register_message_line(session, tenant_id, line, None)
     quote.status = "NEEDS_REVIEW"
-    _edit_complete(session, tenant_id, quote, now)
+    # Record before validating: the corrections hold what the operator entered, not validation defaults, and
+    # validation reads them back (an explicitly chosen inland haulage side, see extraction_validation).
     record_changes(session, tenant_id, quote, line, {}, line_values(line), reason_code=form.reason_code,
                    reason_text=form.reason_text, channel=channel, added=True)
+    _edit_complete(session, tenant_id, quote, now)
     record_event(session, tenant_id, "CARRIER_QUOTE", quote.id, "LINE_ADDED", channel, details={"line_id": str(line.id)})
     return _result(quote, line)
 
@@ -196,9 +198,9 @@ def update_quote_line(session, tenant_id, quote_id, line_id, payload, *, channel
         line.status = "EDITED" if status != "DISCARDED" else status
     else:
         line.status = status or "EDITED"
-    _edit_complete(session, tenant_id, quote, now)
     record_changes(session, tenant_id, quote, line, before, line_values(line), reason_code=form.reason_code,
-                   reason_text=form.reason_text, channel=channel)
+                   reason_text=form.reason_text, channel=channel)  # before validating, as in add_quote_line
+    _edit_complete(session, tenant_id, quote, now)
     record_event(session, tenant_id, "CARRIER_QUOTE", quote.id, "LINE_EDITED", channel,
                  details={"line_id": str(line.id), "old": old, "new": _economics(line)})
     return _result(quote, line)

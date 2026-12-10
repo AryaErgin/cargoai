@@ -17,19 +17,41 @@ CHARGE_COMPONENTS = {
     "ISPS": (ORIGIN, DESTINATION), "ENS": (FREIGHT, ORIGIN),
 }
 # Charges whose component is corrected to a default when the stated one is not a valid choice. Inland haulage
-# was pre-carriage only before DELIVERY existed; the extraction contract cannot state DELIVERY, so only an
-# explicit DELIVERY (set by the operator) keeps a haulage line on the on-carriage side.
+# was pre-carriage only before DELIVERY existed; the extraction contract cannot state DELIVERY, so without RFQ
+# scope only an explicit DELIVERY (set by the operator) keeps a haulage line on the on-carriage side.
 DEFAULT_COMPONENT = {"INLAND_HAULAGE": PICKUP}
+INLAND_SIDES = frozenset((PICKUP, DELIVERY))
+INLAND_SIDE_UNCONFIRMED = "INLAND_SIDE_UNCONFIRMED"
 
 
-def resolve_component(charge_code, component):
+def _two_sided(charge_code):
+    return set(CHARGE_COMPONENTS.get(charge_code, ())) == INLAND_SIDES
+
+
+def resolve_component(charge_code, component, *, requested=None, confirmed=False):
+    """(component, correction code or None) for a quote line.
+
+    `requested` is the RFQ's requested scope; `confirmed` means the operator explicitly set the stored component.
+    Without scope (or for scopes that never contain DELIVERY, i.e. v1-v6 RFQs) this is the scope-free rule. When
+    the RFQ requests DELIVERY but not PICKUP, an unconfirmed inland haulage line is on-carriage: the extractor
+    cannot state DELIVERY, so its PICKUP is a guess.
+    """
     choices = CHARGE_COMPONENTS.get(charge_code, ())
+    if (requested is not None and not confirmed and _two_sided(charge_code)
+            and DELIVERY in requested and PICKUP not in requested):
+        return DELIVERY, None if component == DELIVERY else "COMPONENT_CORRECTED"
     if component in choices:
         return component, None
     default = choices[0] if len(choices) == 1 else DEFAULT_COMPONENT.get(charge_code)
     if default is not None:
         return default, "COMPONENT_CORRECTED"
     return None, "COMPONENT_UNRESOLVED"
+
+
+def inland_side_unconfirmed(charge_code, *, requested, confirmed) -> bool:
+    """Both inland sides requested and the operator has not chosen one: the PICKUP default needs an ACK."""
+    return (requested is not None and not confirmed and _two_sided(charge_code)
+            and INLAND_SIDES <= set(requested))
 
 # Exact match only: trailing newlines, leading zeros or other prefixes fail closed.
 _TEMPLATE_VERSION = re.compile(r"rfq_ocean_fcl_en_v([1-9][0-9]*)")
