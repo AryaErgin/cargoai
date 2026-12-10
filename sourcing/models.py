@@ -2,11 +2,12 @@
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import re
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from sourcing.rfq_template import single_line
+from sourcing.rfq_template import normalize_customer_role, single_line
 
 _WEIGHT = re.compile(r"^[0-9]{1,15}(\.[0-9]{1,3})?$")
 
@@ -25,6 +26,18 @@ class StartSourcing(BaseModel):
     customer_id: UUID | None = None
     commodity: str | None = Field(default=None, max_length=255)
     gross_weight_kg: Decimal | None = None
+    # BUYER/SELLER/UNKNOWN; omitted -> the tenant's default_customer_role (UNKNOWN when unset).
+    customer_role: Literal["BUYER", "SELLER", "UNKNOWN"] | None = None
+
+    @field_validator("customer_role", mode="before")
+    @classmethod
+    def normalize_role(cls, value):
+        if value is None or not isinstance(value, str):
+            return value
+        try:
+            return normalize_customer_role(value) if value.strip() else None
+        except ValueError:
+            return value  # let Literal report the invalid value
 
     @field_validator("requested_currency", mode="before")
     @classmethod

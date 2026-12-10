@@ -121,3 +121,73 @@ def test_cli_module_entrypoint(sourcing_world, sourcing_engine, drafted):
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)[0]["quote_request_id"] == drafted["quote_request_id"]
     assert sourcing_world.session.scalar(select(func.count()).select_from(CarrierRFQ)) == 2
+
+
+# --- v4: tenant defaults (tenant_type, default_customer_role) -----------------------------------------
+
+def test_tenant_type_and_default_role_defaults(sourcing_world):
+    from database.models import Tenant
+    from database.repositories.tenant_repository import tenant_defaults
+    world = sourcing_world
+    for tenant_id in (world.tenant_id, world.new_tenant("fresh")):
+        tenant = world.session.get(Tenant, tenant_id)
+        assert tenant_defaults(tenant) == {"tenant_type": "FORWARDER", "default_customer_role": "UNKNOWN"}
+
+
+@pytest.mark.parametrize("value,expected", [("BUYER", "BUYER"), (" seller ", "SELLER"), ("Unknown", "UNKNOWN")])
+def test_set_default_customer_role_normalizes(sourcing_world, value, expected):
+    from database.repositories.tenant_repository import set_default_customer_role
+    world = sourcing_world
+    assert set_default_customer_role(world.session, world.tenant_id, value) == \
+        {"tenant_type": "FORWARDER", "default_customer_role": expected}
+
+
+@pytest.mark.parametrize("value", ["SHIPPER", "", "  ", None, 1, "BUY ER"])
+def test_set_default_customer_role_rejects_invalid(sourcing_world, value):
+    from database.models import Tenant
+    from database.repositories.tenant_repository import set_default_customer_role
+    world = sourcing_world
+    with pytest.raises(ValueError):
+        set_default_customer_role(world.session, world.tenant_id, value)
+    assert world.session.get(Tenant, world.tenant_id).default_customer_role == "UNKNOWN"
+
+
+def test_set_default_customer_role_unknown_tenant_and_isolation(sourcing_world):
+    from uuid import UUID
+    from database.models import Tenant
+    from database.repositories.tenant_repository import set_default_customer_role
+    world = sourcing_world
+    with pytest.raises(LookupError):
+        set_default_customer_role(world.session, UUID(int=1), "BUYER")
+    other = world.new_tenant("role-other")
+    set_default_customer_role(world.session, other, "SELLER")
+    assert world.session.get(Tenant, world.tenant_id).default_customer_role == "UNKNOWN"
+    assert world.session.get(Tenant, other).default_customer_role == "SELLER"
+
+
+def test_cli_defaults_show_and_set(sourcing_world, cli_run):
+    sourcing_world.session.commit()
+    assert cli_run("defaults") == (0, {"tenant_type": "FORWARDER", "default_customer_role": "UNKNOWN"}, "")
+    assert cli_run("defaults", "--customer-role", "buyer") == \
+        (0, {"tenant_type": "FORWARDER", "default_customer_role": "BUYER"}, "")
+    assert cli_run("defaults")[1] == {"tenant_type": "FORWARDER", "default_customer_role": "BUYER"}
+    with pytest.raises(SystemExit):
+        cli_run("defaults", "--customer-role", "SHIPPER")
+    assert cli_run("defaults")[1]["default_customer_role"] == "BUYER"
+
+
+def test_cli_defaults_is_tenant_scoped(sourcing_world, cli_run):
+    other = sourcing_world.new_tenant("cli-role-other")
+    sourcing_world.session.commit()
+    assert cli_run("--tenant-id", str(other), "defaults", "--customer-role", "SELLER")[1]["default_customer_role"] == "SELLER"
+    assert cli_run("defaults")[1]["default_customer_role"] == "UNKNOWN"
+    code, out, err = cli_run("--tenant-id", "00000000-0000-0000-0000-000000000001", "defaults")
+    assert code == 2 and out is None and err
+
+
+def test_cli_show_includes_customer_role(sourcing_world, cli_run):
+    result = service.start_sourcing(sourcing_world.session, sourcing_world.tenant_id,
+                                    sourcing_world.request(incoterm="CIF", customer_role="SELLER"), now=FIXED_NOW)
+    sourcing_world.session.commit()
+    code, detail, _ = cli_run("show", result["quote_request_id"])
+    assert code == 0 and detail["customer_role"] == "SELLER"

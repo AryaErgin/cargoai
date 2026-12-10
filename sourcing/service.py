@@ -20,11 +20,12 @@ from pricing.pricing_engine import price_quote
 from sourcing.carrier_selector import select_carriers
 from sourcing.deadlines import count_overdue, is_overdue, response_due_at
 from sourcing.exceptions import (AmbiguousRate, InvalidSourcingRequest, InvalidTransition, RateAvailable,
-                                 ReferenceCodeRequired, SourcingConflict, SourcingError, SourcingNotFound)
+                                 ReferenceCodeRequired, RFQNotRequired, SourcingConflict, SourcingError,
+                                 SourcingNotFound)
 from sourcing.models import MarkSent, RFQDraftUpdate, StartSourcing
 from sourcing.outbound import SendResult, build_outbound, render_eml
 from sourcing.reference import new_outbound_message_id, new_reference_code
-from sourcing.rfq_template import TEMPLATE_VERSION, RFQContext, render_rfq
+from sourcing.rfq_template import TEMPLATE_VERSION, RFQContext, charge_scope, render_rfq
 
 MODE = "OCEAN_FCL"
 
@@ -63,9 +64,12 @@ def _input(model, value):
     return model.model_validate(value.model_dump() if isinstance(value, BaseModel) else value)
 
 
-def request_fingerprint(request: StartSourcing) -> str:
-    """sha256 of the normalized shipment facts; same facts (and customer) => same open request."""
-    payload = {"mode": MODE, "customer_id": str(request.customer_id) if request.customer_id else None,
+def request_fingerprint(request: StartSourcing, customer_role: str) -> str:
+    """sha256 of the normalized shipment facts; same facts (and customer, role) => same open request.
+
+    The role (v4) changes every fingerprint, so requests opened before migration 0007 are not deduplicated
+    against new ones. Intended: v4 requests different charge lines, so a fresh request is correct."""
+    payload = {"customer_role": customer_role, "mode": MODE, "customer_id": str(request.customer_id) if request.customer_id else None,
                "origin_location_id": str(request.origin_location_id),
                "destination_location_id": str(request.destination_location_id),
                "equipment_type_id": str(request.equipment_type_id), "container_count": request.container_count,
@@ -122,7 +126,7 @@ def _draft_rfqs(session, tenant_id, quote_request, now):
             container_count=quote_request.container_count, cargo_ready_date=quote_request.effective_date,
             dangerous_goods=quote_request.dangerous_goods, response_due_at=due, forwarder_name=tenant.name,
             sender_name=tenant.rfq_sender_name, sender_email=tenant.rfq_sender_email,
-            sender_phone=tenant.rfq_sender_phone,
+            sender_phone=tenant.rfq_sender_phone, customer_role=quote_request.customer_role,
             incoterm=quote_request.incoterm, commodity=quote_request.commodity,
             gross_weight_kg=quote_request.gross_weight_kg))
         create_carrier_rfq(session, tenant_id, quote_request_id=quote_request.id, supplier_id=candidate.supplier.id,
@@ -144,8 +148,14 @@ def start_sourcing(session, tenant_id, request, *, now=None):
     if request.dangerous_goods:
         raise InvalidSourcingRequest("Dangerous-goods shipments cannot be sourced in V1")
     now = _now(now)
+    tenant = session.get(Tenant, tenant_id)
+    customer_role = request.customer_role or tenant.default_customer_role or "UNKNOWN"
+    scope = charge_scope(request.incoterm, customer_role)
+    if not scope.rfq_required:
+        raise RFQNotRequired(scope.note, metadata={"incoterm_code": scope.incoterm_code,
+                                                   "customer_role": customer_role, "note_code": scope.note_code})
     _require_sourcing_gap(session, tenant_id, request)
-    fingerprint = request_fingerprint(request)
+    fingerprint = request_fingerprint(request, customer_role)
     existing = find_open_quote_request(session, tenant_id, fingerprint)
     if existing is not None:
         created = 0
@@ -160,7 +170,7 @@ def start_sourcing(session, tenant_id, request, *, now=None):
         origin_location_id=request.origin_location_id, destination_location_id=request.destination_location_id,
         equipment_type_id=request.equipment_type_id, container_count=request.container_count,
         effective_date=request.effective_date, requested_currency=request.requested_currency,
-        dangerous_goods=False, incoterm=request.incoterm, commodity=request.commodity,
+        dangerous_goods=False, incoterm=request.incoterm, customer_role=customer_role, commodity=request.commodity,
         gross_weight_kg=request.gross_weight_kg, sourcing_status="NO_CARRIER_AVAILABLE",
         request_fingerprint=fingerprint)
     created = _draft_rfqs(session, tenant_id, quote_request, now)
@@ -344,7 +354,8 @@ def get_request_detail(session, tenant_id, quote_request_id, *, now=None):
     now = _now(now)
     row = _sourcing_request(session, tenant_id, quote_request_id)
     return {**_request_summary(session, tenant_id, row, now), "customer_id": str(row.customer_id) if row.customer_id else None,
-            "requested_currency": row.requested_currency, "incoterm": row.incoterm, "commodity": row.commodity,
+            "requested_currency": row.requested_currency, "incoterm": row.incoterm,
+            "customer_role": row.customer_role, "commodity": row.commodity,
             "gross_weight_kg": format(row.gross_weight_kg, "f") if row.gross_weight_kg is not None else None,
             "rfqs": [rfq_detail(session, tenant_id, rfq, now=now)
                      for rfq in list_carrier_rfqs(session, tenant_id, quote_request_id=row.id)]}

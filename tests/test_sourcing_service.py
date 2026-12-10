@@ -71,7 +71,7 @@ def test_reverse_lane_creates_request_and_drafts(sourcing_world):
     assert {rfq.status for rfq in rfqs} == {"DRAFT"}
     assert sorted(rfq.selection_metadata["rank"] for rfq in rfqs) == [1, 2]
     assert all(rfq.response_due_at == FIXED_NOW + timedelta(hours=48) for rfq in rfqs)
-    assert all(rfq.template_version == "rfq_ocean_fcl_en_v3" and rfq.sent_at is None for rfq in rfqs)
+    assert all(rfq.template_version == "rfq_ocean_fcl_en_v4" and rfq.sent_at is None for rfq in rfqs)
     assert {rfq.recipient_email for rfq in rfqs} == {"quotes.anatolia@example.com", "rfq.blueline@example.com"}
     assert len({rfq.outbound_message_id for rfq in rfqs}) == 2
 
@@ -354,3 +354,141 @@ def test_blank_commodity_stored_as_absent(sourcing_world):
     request = world.session.get(QuoteRequest, UUID(result["quote_request_id"]))
     assert request.commodity is None and request.gross_weight_kg is None
     assert result["rfq_drafts_created"] == 2
+
+
+# --- v4: customer role (BUYER/SELLER/UNKNOWN) --------------------------------------------------------
+
+def _request_row(world, result):
+    return world.session.get(QuoteRequest, UUID(result["quote_request_id"]))
+
+
+def _set_default_role(world, tenant_id, role):
+    from database.repositories.tenant_repository import set_default_customer_role
+    return set_default_customer_role(world.session, tenant_id, role)
+
+
+@pytest.mark.parametrize("role,incoterm,expected_line", [
+    ("BUYER", "FOB", "- Destination local charges"),
+    ("SELLER", "FOB", "- Origin local charges (incl. export customs clearance)"),
+    ("UNKNOWN", "FOB", "- Origin and destination local charges"),
+    ("seller", "DDP", "- Destination local charges incl. import customs clearance, duties and taxes"),
+])
+def test_role_is_stored_and_selects_draft_lines(sourcing_world, role, incoterm, expected_line):
+    world = sourcing_world
+    result = start(world, incoterm=incoterm, customer_role=role)
+    assert result["rfq_drafts_created"] == 2
+    assert _request_row(world, result).customer_role == role.upper()
+    for rfq in rfqs_of(world, result):
+        assert expected_line in rfq.body.splitlines() and rfq.template_version == "rfq_ocean_fcl_en_v4"
+        assert "buyer" not in rfq.body.lower() and "seller" not in rfq.body.lower()
+    detail = service.get_request_detail(world.session, world.tenant_id, UUID(result["quote_request_id"]), now=FIXED_NOW)
+    assert detail["customer_role"] == role.upper()
+
+
+def test_omitted_role_uses_tenant_default(sourcing_world):
+    world = sourcing_world
+    assert world.session.get(Tenant, world.tenant_id).default_customer_role == "UNKNOWN"
+    unknown = start(world, incoterm="FOB")
+    assert _request_row(world, unknown).customer_role == "UNKNOWN"
+    _set_default_role(world, world.tenant_id, "SELLER")
+    seller = start(world, incoterm="FOB")
+    assert seller["quote_request_id"] != unknown["quote_request_id"]
+    assert _request_row(world, seller).customer_role == "SELLER"
+    assert all("- Origin local charges (incl. export customs clearance)" in rfq.body.splitlines()
+               for rfq in rfqs_of(world, seller))
+    # Explicit role equal to the default is the same request; an explicit role overrides the default.
+    assert start(world, incoterm="FOB", customer_role="SELLER")["quote_request_id"] == seller["quote_request_id"]
+    buyer = start(world, incoterm="FOB", customer_role="BUYER")
+    assert _request_row(world, buyer).customer_role == "BUYER"
+
+
+@pytest.mark.parametrize("first,second", [
+    ({"customer_role": "BUYER"}, {"customer_role": "SELLER"}),
+    ({"customer_role": "BUYER"}, {"customer_role": "UNKNOWN"}),
+    ({}, {"customer_role": "SELLER"}),
+])
+def test_different_role_creates_a_new_request(sourcing_world, first, second):
+    world = sourcing_world
+    created = start(world, incoterm="CIF", **first)
+    again = start(world, incoterm="CIF", **second)
+    assert again["quote_request_id"] != created["quote_request_id"] and again["already_existed"] is False
+    assert counts(world.session) == (2, 4)
+
+
+@pytest.mark.parametrize("first,second", [
+    ({}, {"customer_role": "UNKNOWN"}), ({}, {"customer_role": " "}), ({"customer_role": "Buyer"}, {"customer_role": "BUYER"}),
+])
+def test_equivalent_role_reuses_open_request(sourcing_world, first, second):
+    world = sourcing_world
+    created = start(world, incoterm="CIF", **first)
+    again = start(world, incoterm="CIF", **second)
+    assert again["quote_request_id"] == created["quote_request_id"] and again["already_existed"] is True
+
+
+def test_fingerprint_includes_role():
+    from sourcing.models import StartSourcing
+    request = StartSourcing.model_validate({"origin_location_id": uuid4(), "destination_location_id": uuid4(),
+        "equipment_type_id": uuid4(), "container_count": 1, "effective_date": "2026-11-20",
+        "requested_currency": "USD", "dangerous_goods": False})
+    prints = {service.request_fingerprint(request, role) for role in ("BUYER", "SELLER", "UNKNOWN")}
+    assert len(prints) == 3
+
+
+@pytest.mark.parametrize("role,incoterm,note_code", [
+    ("BUYER", "DAP", "SELLER_ARRANGES_CARRIAGE"), ("BUYER", "DPU", "SELLER_ARRANGES_CARRIAGE"),
+    ("BUYER", "ddp Istanbul", "SELLER_ARRANGES_CARRIAGE"), ("SELLER", "EXW", "BUYER_ARRANGES_CARRIAGE"),
+])
+def test_rfq_not_required_rejected_without_writes(sourcing_world, role, incoterm, note_code):
+    from sourcing.exceptions import RFQNotRequired
+    world = sourcing_world
+    with pytest.raises(RFQNotRequired) as raised:
+        start(world, incoterm=incoterm, customer_role=role)
+    assert raised.value.code == "RFQ_NOT_REQUIRED" and raised.value.http_status == 422
+    assert raised.value.metadata["note_code"] == note_code and raised.value.metadata["customer_role"] == role
+    assert counts(world.session) == (0, 0)
+
+
+def test_rfq_not_required_via_tenant_default(sourcing_world):
+    from sourcing.exceptions import RFQNotRequired
+    world = sourcing_world
+    _set_default_role(world, world.tenant_id, "BUYER")
+    with pytest.raises(RFQNotRequired):
+        start(world, incoterm="DAP")
+    assert start(world, incoterm="DAP", customer_role="SELLER")["rfq_drafts_created"] == 2
+
+
+def test_rfq_not_required_checked_before_repricing(sourcing_world, monkeypatch):
+    from sourcing.exceptions import RFQNotRequired
+    world = sourcing_world
+
+    def never(*args, **kwargs):
+        raise AssertionError("price_quote must not run when no RFQ is required")
+    monkeypatch.setattr(service, "price_quote", never)
+    # This lane has a rate (would raise RateAvailable), but the role/incoterm check comes first.
+    with pytest.raises(RFQNotRequired):
+        start(world, origin="CNSHA", destination="TRAMR", effective_date=date(2026, 10, 15), incoterm="EXW",
+              customer_role="SELLER")
+    assert counts(world.session) == (0, 0)
+
+
+@pytest.mark.parametrize("role", ["SHIPPER", "buyer-seller", 1, True, ["BUYER"]])
+def test_invalid_role_rejected_without_writes(sourcing_world, role):
+    world = sourcing_world
+    with pytest.raises(InvalidSourcingRequest) as raised:
+        start(world, customer_role=role)
+    assert raised.value.http_status == 422
+    assert counts(world.session) == (0, 0)
+
+
+def test_tenant_default_role_is_isolated(sourcing_world):
+    world = sourcing_world
+    other = world.new_tenant("other-role")
+    world.carrier(other, "Other Tenant Carrier", capabilities=[{"origin_country_code": "TR", "destination_country_code": "CN"}])
+    _set_default_role(world, other, "SELLER")
+    assert world.session.get(Tenant, world.tenant_id).default_customer_role == "UNKNOWN"
+    mine = start(world, incoterm="FOB")
+    assert _request_row(world, mine).customer_role == "UNKNOWN"
+    theirs = service.start_sourcing(world.session, other, world.request(incoterm="FOB"), now=FIXED_NOW)
+    assert _request_row(world, theirs).customer_role == "SELLER"
+    with pytest.raises(SourcingNotFound):
+        service.get_request_detail(world.session, world.tenant_id, UUID(theirs["quote_request_id"]))

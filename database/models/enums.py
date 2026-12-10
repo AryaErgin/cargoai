@@ -21,3 +21,8 @@ SUPPLIER_COMMERCIAL_TYPE = enumeration("supplier_commercial_type", "SPOT", "CONT
 COMMERCIAL_TYPE = enumeration("commercial_type", "SPOT", "CONTRACT", "CUSTOMER_FIXED")
 SOURCING_STATUS = enumeration("sourcing_status", "NONE", "NO_CARRIER_AVAILABLE", "RFQ_DRAFTED", "AWAITING_REPLIES", "RATE_RECEIVED", "CANCELLED")
 RFQ_STATUS = enumeration("rfq_status", "DRAFT", "APPROVED", "SENT", "REPLIED", "CANCELLED", "CLOSED")
+# Organization type of a tenant (docs/vision.md). Model B: every tenant is a FORWARDER; SHIPPER/CARRIER
+# organizations are reserved for Model A and not yet supported by any route or service.
+TENANT_TYPE = enumeration("tenant_type", "FORWARDER", "SHIPPER", "CARRIER")
+# The customer's (shipper's) role in the trade; with the incoterm it selects the charges requested from carriers.
+CUSTOMER_ROLE = enumeration("customer_role", "BUYER", "SELLER", "UNKNOWN")

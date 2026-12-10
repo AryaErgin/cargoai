@@ -11,6 +11,44 @@ export const SOURCING_STATUSES = [
 ] as const;
 export type SourcingStatus = (typeof SOURCING_STATUSES)[number];
 
+export const CUSTOMER_ROLES = ["BUYER", "SELLER", "UNKNOWN"] as const;
+export type CustomerRole = (typeof CUSTOMER_ROLES)[number];
+
+/** Known role or UNKNOWN for anything else (missing, blank, unexpected backend value). */
+export function toCustomerRole(value: unknown): CustomerRole {
+  const text = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return (CUSTOMER_ROLES as readonly string[]).includes(text) ? text as CustomerRole : "UNKNOWN";
+}
+
+// Mirrors sourcing/rfq_template.py incoterm_code(): the single Incoterms code named as a whole word.
+// Unicode-aware word boundary like Python's re `\b` on str: "DAPİstanbul" is NOT a DAP code.
+const INCOTERM_PATTERN = /(?<![\p{L}\p{N}_])(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DAT|DDP)(?![\p{L}\p{N}_])/gu;
+
+export function incotermCode(value: string | null | undefined): string | null {
+  const codes = new Set((value ?? "").toUpperCase().match(INCOTERM_PATTERN) ?? []);
+  return codes.size === 1 ? [...codes][0] : null;
+}
+
+export type ChargeScopeNotice = { kind: "rfq_not_required" | "freight_paid_by_seller"; message: string };
+
+/**
+ * Operator notice derived from incoterm + customer role (Incoterms 2020); mirrors charge_scope() in
+ * sourcing/rfq_template.py, which stays the authority (the backend rejects with RFQ_NOT_REQUIRED).
+ */
+export function chargeScopeNotice(incoterm: string | null | undefined, role: CustomerRole): ChargeScopeNotice | null {
+  const code = incotermCode(incoterm);
+  if (role === "BUYER" && code && ["DAP", "DPU", "DDP"].includes(code)) {
+    return { kind: "rfq_not_required", message: `Under ${code} the seller arranges and pays carriage to the destination. No carrier RFQ is needed for a buyer.` };
+  }
+  if (role === "SELLER" && code === "EXW") {
+    return { kind: "rfq_not_required", message: "Under EXW the buyer collects the goods and arranges all carriage. No carrier RFQ is needed for a seller." };
+  }
+  if (role === "BUYER" && code && ["CFR", "CIF", "CPT", "CIP"].includes(code)) {
+    return { kind: "freight_paid_by_seller", message: `Freight is paid by the seller under ${code}. Carriers will be asked for destination charges only.` };
+  }
+  return null;
+}
+
 /** Reviewed shipment fields; mirrors the backend model (extra="forbid", no tenant id). */
 export type SourcingRequestBody = {
   origin_location_id: string;
@@ -24,6 +62,7 @@ export type SourcingRequestBody = {
   customer_id?: string;
   commodity?: string;
   gross_weight_kg?: string;
+  customer_role?: CustomerRole;
 };
 
 export type SourcingStartResult = {
@@ -48,6 +87,7 @@ type SourcingInput = {
   origin_location_id: string; destination_location_id: string; equipment_type_id: string;
   container_count: number; effective_date: string; requested_currency: string; dangerous_goods: boolean;
   incoterm?: string | null; customer_id?: string | null; commodity?: string | null; gross_weight_kg?: string | null;
+  customer_role?: string | null;
 };
 
 const unexpected = () => new Error("The sourcing API returned an unexpected response.");
@@ -132,6 +172,7 @@ export function buildSourcingRequest(input: SourcingInput): SourcingRequestBody 
     const value = input[key];
     if (typeof value === "string" && value.trim()) body[key] = value.trim();
   }
+  if (input.customer_role != null && input.customer_role !== "") body.customer_role = toCustomerRole(input.customer_role);
   return body;
 }
 

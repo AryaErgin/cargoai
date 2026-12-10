@@ -20,7 +20,7 @@ def lookup_session(tenant_id):
             tenant = session.get(Tenant, tenant_id)
             if tenant is None or not tenant.is_active or tenant.slug != "demo-forwarder":
                 raise HTTPException(403, "Configured tenant must be the active synthetic demo-forwarder")
-            yield session
+            yield session, tenant
     except HTTPException:
         raise
     except PricingError as error:
@@ -32,7 +32,7 @@ def lookup_session(tenant_id):
 
 @router.get("")
 def lookups(tenant_id: UUID = Depends(local_demo_tenant)):
-    with lookup_session(tenant_id) as session:
+    with lookup_session(tenant_id) as (session, tenant):
         return {
             "locations": [{"id": str(row.id), "label": f"{row.name} ({row.un_locode or row.code or row.country_code or row.id})"}
                           for row in session.scalars(select(Location).order_by(Location.name))],
@@ -43,6 +43,8 @@ def lookups(tenant_id: UUID = Depends(local_demo_tenant)):
             "customers": [{"id": str(row.id), "label": row.name}
                           for row in session.scalars(select(Customer).where(
                               Customer.tenant_id == tenant_id, Customer.is_active.is_(True)).order_by(Customer.name))],
+            # Pre-selects the review form's customer role (BUYER/SELLER/UNKNOWN); not sensitive.
+            "default_customer_role": tenant.default_customer_role,
             "demo_data": True,
         }
 
@@ -53,6 +55,6 @@ def resolve(kind: str, value: str = Query(min_length=1, max_length=255),
     resolver = {"location": resolve_location, "equipment": resolve_equipment}.get(kind)
     if resolver is None:
         raise HTTPException(422, "Reference kind must be location or equipment")
-    with lookup_session(tenant_id) as session:
+    with lookup_session(tenant_id) as (session, _):
         row = resolver(session, tenant_id, value)
         return {"id": str(row.id)}

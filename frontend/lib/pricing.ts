@@ -1,5 +1,9 @@
 export type Option = { id: string; label: string };
-export type Lookups = { locations: Option[]; equipment: Option[]; customers: Option[]; demo_data: boolean };
+export type Lookups = {
+  locations: Option[]; equipment: Option[]; customers: Option[]; demo_data: boolean;
+  /** Tenant default for the review form (BUYER/SELLER/UNKNOWN); older backends omit it. */
+  default_customer_role?: string;
+};
 export type CustomerQuote = {
   status: string; currency: string; sell_total: string;
   shipment: { origin: string; destination: string; equipment: string; container_count: number; effective_date: string };

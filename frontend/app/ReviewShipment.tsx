@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, pricingApi, type Lookups, type CustomerQuote, type Option } from "../lib/pricing";
-import { buildSourcingRequest, grossWeightError, pastCargoReadyWarning, type SourcingRequestBody } from "../lib/sourcing";
+import {
+  buildSourcingRequest, chargeScopeNotice, grossWeightError, pastCargoReadyWarning, toCustomerRole, type SourcingRequestBody,
+} from "../lib/sourcing";
 import QuotationDraft from "./QuotationDraft";
 import SourcingRequest from "./SourcingRequest";
 
@@ -12,6 +14,8 @@ type Shipment = {
   dangerous_goods: string; customer_id: string; incoterm: string;
   // Sourcing-only fields: shared with carriers in RFQs, never sent to /quote/spot (extra="forbid").
   commodity: string; gross_weight_kg: string;
+  // BUYER/SELLER/UNKNOWN; with the incoterm it decides which charges carriers are asked for.
+  customer_role: string;
 };
 
 function initialWeight(value: unknown): string {
@@ -28,6 +32,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
     customer_id: "", incoterm: typeof extracted.incoterm === "string" ? extracted.incoterm : "",
     commodity: typeof extracted.commodity === "string" ? extracted.commodity.trim() : "",
     gross_weight_kg: initialWeight(extracted.gross_weight_kg),
+    customer_role: "UNKNOWN",
   });
   const [lookups, setLookups] = useState<Lookups | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -39,6 +44,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
   const [sourcing, setSourcing] = useState<{ revision: number; request: SourcingRequestBody; blockedReason: string | null } | null>(null);
   const weightError = grossWeightError(shipment.gross_weight_kg);
   const pastDateWarning = pastCargoReadyWarning(shipment.effective_date);
+  const scopeNotice = chargeScopeNotice(shipment.incoterm, toCustomerRole(shipment.customer_role));
   const revision = useRef(0);
   const alive = useRef(true);
 
@@ -73,7 +79,9 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
         }));
         if (cancelled) return;
         setWarnings(messages);
-        if (revision.current === initialRevision) setShipment(current => ({ ...current, ...Object.fromEntries(matches) }));
+        if (revision.current === initialRevision) setShipment(current => ({
+          ...current, ...Object.fromEntries(matches), customer_role: toCustomerRole(choices.default_customer_role),
+        }));
       } catch (failure) {
         if (!cancelled) setError(failure instanceof Error ? failure.message : "Lookups unavailable");
       } finally { if (!cancelled) setInitializing(false); }
@@ -103,7 +111,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
     }
     const submittedRevision = ++revision.current;
     setLoading(true);
-    const { commodity, gross_weight_kg: grossWeight, ...pricingFields } = shipment;
+    const { commodity, gross_weight_kg: grossWeight, customer_role: customerRole, ...pricingFields } = shipment;
     const payload = {
       ...pricingFields, container_count: Number(shipment.container_count), dangerous_goods: shipment.dangerous_goods === "true",
       customer_id: shipment.customer_id || null, incoterm: shipment.incoterm || null,
@@ -118,10 +126,13 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
         // Weight is irrelevant to pricing, so an invalid weight does not block Calculate; it only blocks
         // the carrier request (the panel is cleared and rebuilt when the weight is edited).
         const invalidWeight = grossWeightError(grossWeight);
+        const role = toCustomerRole(customerRole);
+        const notice = chargeScopeNotice(payload.incoterm, role);
         setSourcing({
           revision: submittedRevision,
-          request: buildSourcingRequest({ ...payload, commodity, gross_weight_kg: invalidWeight ? null : grossWeight }),
-          blockedReason: invalidWeight ? "Correct the gross weight before requesting carrier rates." : null,
+          request: buildSourcingRequest({ ...payload, commodity, gross_weight_kg: invalidWeight ? null : grossWeight, customer_role: role }),
+          blockedReason: invalidWeight ? "Correct the gross weight before requesting carrier rates."
+            : notice?.kind === "rfq_not_required" ? notice.message : null,
         });
       }
     } finally { if (alive.current && revision.current === submittedRevision) setLoading(false); }
@@ -158,6 +169,15 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
         </select></label>
         {selector("Customer", "customer_id", lookups?.customers || [], true)}
         <label>Incoterm<input value={shipment.incoterm} onChange={event => edit("incoterm", event.target.value)} /></label>
+        <div className="review-field">
+          <label>Customer role<select value={shipment.customer_role} aria-describedby={scopeNotice ? "charge-scope-notice" : undefined}
+            onChange={event => edit("customer_role", event.target.value)}>
+            <option value="UNKNOWN">Unknown — ask both sides</option>
+            <option value="BUYER">Buyer (importer)</option>
+            <option value="SELLER">Seller (exporter)</option>
+          </select></label>
+          {scopeNotice && <span id="charge-scope-notice" className="field-warning" role="status">{scopeNotice.message}</span>}
+        </div>
         <div className="review-field">
           <label>Commodity (optional)<input maxLength={255} value={shipment.commodity} aria-describedby="commodity-hint"
             onChange={event => edit("commodity", event.target.value)} /></label>

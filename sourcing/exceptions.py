@@ -30,6 +30,12 @@ class AmbiguousRate(SourcingError):
     http_status = 409
 
 
+class RFQNotRequired(SourcingError):
+    """Under this incoterm the customer does not pay for any leg a carrier would quote (e.g. BUYER + DAP)."""
+    code = "RFQ_NOT_REQUIRED"
+    http_status = 422
+
+
 class InvalidTransition(SourcingError):
     code = "INVALID_TRANSITION"
     http_status = 409

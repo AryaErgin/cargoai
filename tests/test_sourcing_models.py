@@ -283,3 +283,84 @@ def test_overdue_is_deterministic(status, offset_hours, overdue):
     assert count_overdue([rfq, rfq], now) == (2 if overdue else 0)
     with pytest.raises(ValueError):
         is_overdue(rfq, now.replace(tzinfo=None))
+
+
+# --- v4: migration 0007 (tenant_type, default_customer_role, quote_requests.customer_role) ---------------
+
+ROLE_COLUMNS = {"tenants": {"tenant_type", "default_customer_role"}, "quote_requests": {"customer_role"}}
+
+
+def _columns(connection, table):
+    return {column["name"]: column for column in inspect(connection).get_columns(table)}
+
+
+def test_migration_0007_round_trip_keeps_data(sourcing_world, sourcing_engine):
+    from sqlalchemy import text
+    world = sourcing_world
+    from database.repositories.tenant_repository import set_default_customer_role
+    request = quote_request(world, world.tenant_id, sourcing_status="RFQ_DRAFTED", request_fingerprint="a" * 64,
+                            customer_role="BUYER")
+    set_default_customer_role(world.session, world.tenant_id, "SELLER")
+    world.session.commit()
+    world.session.close()
+    with sourcing_engine.begin() as connection:
+        config_ = migration_config(connection)
+        command.downgrade(config_, "0006_rfq_sender")
+        for table, columns in ROLE_COLUMNS.items():
+            assert not columns & set(_columns(connection, table))
+        assert connection.execute(text("SELECT count(*) FROM quote_requests")).scalar() == 1
+        # A tenant created before 0007 and a legacy quote request.
+        connection.execute(text("INSERT INTO tenants (id, name, slug, default_currency, is_active, created_at, updated_at) "
+                                "SELECT :id, 'Legacy', 'legacy', 'EUR', 1, "
+                                "created_at, updated_at FROM tenants LIMIT 1"), {"id": uuid4().hex})
+        command.upgrade(config_, "head")
+        for table, columns in ROLE_COLUMNS.items():
+            assert columns <= set(_columns(connection, table))
+        assert _columns(connection, "quote_requests")["customer_role"]["nullable"] is True
+        assert not _columns(connection, "tenants")["tenant_type"]["nullable"]
+        rows = connection.execute(text("SELECT tenant_type, default_customer_role FROM tenants")).all()
+        assert len(rows) >= 2 and set(rows) == {("FORWARDER", "UNKNOWN")}  # the SELLER default was dropped with the column
+        assert connection.execute(text("SELECT customer_role FROM quote_requests WHERE id = :id"),
+                                  {"id": request.id.hex}).all() == [(None,)]  # legacy rows keep NULL
+        assert connection.execute(text("SELECT count(*) FROM quote_requests WHERE customer_role IS NOT NULL")).scalar() == 0
+
+
+@pytest.mark.parametrize("table,column,value", [
+    ("tenants", "tenant_type", "BROKER"), ("tenants", "default_customer_role", "SHIPPER"),
+    ("quote_requests", "customer_role", "CONSIGNEE"), ("tenants", "default_customer_role", "buyer"),
+])
+def test_role_check_constraints_reject_invalid_values(sourcing_world, table, column, value):
+    from sqlalchemy import text
+    world = sourcing_world
+    quote_request(world, world.tenant_id, sourcing_status="RFQ_DRAFTED", request_fingerprint="b" * 64)
+    world.session.flush()
+    with pytest.raises(IntegrityError):
+        with world.session.begin_nested():
+            world.session.execute(text(f"UPDATE {table} SET {column} = :value"), {"value": value})
+
+
+def test_role_check_constraints_exist_after_upgrade(sourcing_engine):
+    tenant_checks = {c["name"] for c in inspect(sourcing_engine).get_check_constraints("tenants")}
+    request_checks = {c["name"] for c in inspect(sourcing_engine).get_check_constraints("quote_requests")}
+    assert {"ck_tenants_tenant_type", "ck_tenants_customer_role"} <= tenant_checks
+    assert "ck_quote_requests_customer_role" in request_checks
+
+
+def test_orm_rejects_invalid_role(sourcing_world):
+    world = sourcing_world
+    with pytest.raises(StatementError):
+        with world.session.begin_nested():
+            quote_request(world, world.tenant_id, sourcing_status="RFQ_DRAFTED", request_fingerprint="c" * 64,
+                          customer_role="SHIPPER")
+
+
+def test_postgresql_offline_migration_0007():
+    from io import StringIO
+    output = StringIO()
+    config_ = Config("alembic.ini", output_buffer=output)
+    config_.attributes["database_url"] = "postgresql+psycopg://localhost/cargoai"
+    command.upgrade(config_, "0006_rfq_sender:0007_customer_role", sql=True)
+    sql = output.getvalue()
+    for name in ("ck_tenants_tenant_type", "ck_tenants_customer_role", "ck_quote_requests_customer_role"):
+        assert name in sql
+    assert "DEFAULT 'FORWARDER'" in sql and "DEFAULT 'UNKNOWN'" in sql

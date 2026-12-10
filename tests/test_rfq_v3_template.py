@@ -22,7 +22,6 @@ pytestmark = pytest.mark.usefixtures("no_network")
 
 ALWAYS = ["Ocean freight per container", "Surcharges (e.g. BAF, GRI) and their basis", "Currency",
           "Rate validity (from / to)", "Transit time", "Free time"]
-ORIGIN = "Origin local charges"
 DESTINATION = "Destination local charges"
 BOTH = "Origin and destination local charges"
 PICKUP = "Pickup / pre-carriage from shipper's premises to POL"
@@ -76,47 +75,45 @@ def test_missing_weight_is_still_to_be_advised():
 
 # --- Incoterm-dependent charge lines ------------------------------------------------------------------
 
+# v4: these are the BUYER rules (the v3 rules assumed a buyer for E/F-terms). Role-less behaviour (UNKNOWN ->
+# both sides), the C-/D-term rules and the SELLER rules are covered in test_rfq_customer_role.py.
 @pytest.mark.parametrize("incoterm,specific", [
     ("EXW", [PICKUP, ORIGIN_EXW, DESTINATION]),
     ("FCA", [DESTINATION]),
     ("FOB", [DESTINATION]),
     ("fob Shanghai", [DESTINATION]),
-    (" FOB\tCNSHA ", [DESTINATION]),
+    (" FOB	CNSHA ", [DESTINATION]),
     ("FOB, Shanghai", [DESTINATION]), ("FOB/CNSHA", [DESTINATION]), ("FOB-Shanghai", [DESTINATION]),
     ("FOB.", [DESTINATION]), ("(FCA)", [DESTINATION]), ("Incoterm: FOB", [DESTINATION]),
     ("Incoterms 2020 FCA Shanghai", [DESTINATION]), ("exw, Ningbo factory", [PICKUP, ORIGIN_EXW, DESTINATION]),
-    ("CIF/Mersin", [ORIGIN]),
     ("FOB or CIF", [BOTH]),  # ambiguous: conservative default
-    ("CFR", [ORIGIN]),
-    ("CIF Mersin", [ORIGIN]),
-    ("CPT", [ORIGIN]),
-    ("CIP", [ORIGIN]),
     # Conservative default for terms without an explicit rule, and when unknown.
-    ("FAS", [BOTH]), ("DAP", [BOTH]), ("DPU", [BOTH]), ("DDP", [BOTH]),
+    ("FAS", [BOTH]), ("DAT", [BOTH]),
     (None, [BOTH]), ("", [BOTH]), ("   ", [BOTH]), ("free on board", [BOTH]), ("FOBX", [BOTH]),
 ])
-def test_requested_charges_follow_incoterm(incoterm, specific):
+def test_buyer_requested_charges_follow_incoterm(incoterm, specific):
     expected = ALWAYS[:2] + specific + ALWAYS[2:]
-    assert list(requested_charge_lines(incoterm)) == expected
-    _, body = render_rfq(context(incoterm=incoterm))
+    assert list(requested_charge_lines(incoterm, "BUYER")) == expected
+    _, body = render_rfq(context(incoterm=incoterm, customer_role="BUYER"))
     assert requested_lines(body) == expected
 
 
 @pytest.mark.parametrize("incoterm", ["FOB", "FCA"])
-def test_fob_and_fca_never_ask_for_origin_charges(incoterm):
-    _, body = render_rfq(context(incoterm=incoterm))
+def test_buyer_fob_and_fca_never_ask_for_origin_charges(incoterm):
+    _, body = render_rfq(context(incoterm=incoterm, customer_role="BUYER"))
     assert not any("origin" in line.lower() or "pickup" in line.lower() for line in requested_lines(body))
 
 
-def test_exw_asks_for_pickup_and_origin_charges():
-    lines = requested_lines(render_rfq(context(incoterm="EXW"))[1])
+def test_buyer_exw_asks_for_pickup_and_origin_charges():
+    lines = requested_lines(render_rfq(context(incoterm="EXW", customer_role="BUYER"))[1])
     assert PICKUP in lines and ORIGIN_EXW in lines
 
 
 @pytest.mark.parametrize("incoterm", ["CFR", "CIF"])
-def test_cfr_cif_default_asks_origin_not_destination(incoterm):
-    lines = requested_lines(render_rfq(context(incoterm=incoterm))[1])
-    assert ORIGIN in lines and DESTINATION not in lines and BOTH not in lines
+def test_seller_cfr_cif_asks_origin_and_freight_not_destination(incoterm):
+    # v3 asked origin only for C-terms (assumed seller); v4 SELLER also asks the freight the seller pays.
+    lines = requested_lines(render_rfq(context(incoterm=incoterm, customer_role="SELLER"))[1])
+    assert ORIGIN_EXW in lines and ALWAYS[0] in lines and DESTINATION not in lines and BOTH not in lines
 
 
 def test_incoterm_code():
@@ -195,7 +192,7 @@ def test_drafts_use_tenant_sender_profile(sourcing_world):
     world = sourcing_world
     set_rfq_sender(world.session, world.tenant_id, name="Ayse Demir", email="ayse@forwarder.example.com",
                    phone="+90 212 555 01 23")
-    rfqs = drafts(world, incoterm="EXW", gross_weight_kg="18500")
+    rfqs = drafts(world, incoterm="EXW", customer_role="BUYER", gross_weight_kg="18500")
     assert len(rfqs) == 2
     for rfq in rfqs:
         assert signature(rfq.body) == ["Ayse Demir", "Demo Forwarder", "Email: ayse@forwarder.example.com",

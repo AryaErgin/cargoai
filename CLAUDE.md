@@ -3,8 +3,16 @@
 Always reply to the user in Turkish. Code, comments, commit messages and docs stay in English.
 
 ## What this product is
-CargoAI turns freight forwarding brokerage into an AI-driven system: customer requests come in
-(email / text), get parsed, priced, sourced from carriers, booked and tracked (4PL/5PL direction).
+CargoAI automates freight forwarding brokerage: customer requests come in (email / text), get parsed,
+priced, sourced from carriers, compared, booked and tracked (4PL control tower -> 5PL network), with the
+highest safe level of automation. **Read `docs/vision.md` before planning any feature.**
+- **Model B (now):** SaaS for forwarders (tenant = `FORWARDER`); shippers are `Customer` rows and
+  carriers are `Supplier` rows inside the tenant.
+- **Model A (later):** disintermediated platform where `SHIPPER` and `CARRIER` organizations use CargoAI
+  directly. Do not hard-code "tenant is always a forwarder" deeper than needed. Liability, customs, payment
+  and licensing for Model A are unresolved and must be examined separately.
+- `customer_role` (`BUYER` / `SELLER` / `UNKNOWN`) + Incoterm decide which charges a shipper pays and
+  therefore which charges are requested from carriers (`sourcing/rfq_template.py`).
 
 ## Architecture (do not break these rules)
 - `app/` – LLM parsers (spot, tender) and email intake. Benchmarked: do NOT change prompts,

@@ -7,7 +7,7 @@ from sqlalchemy import (Boolean, CheckConstraint, Date, ForeignKey, ForeignKeyCo
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from database.base import Base, UUIDPrimaryKey, TenantOwned, Timestamps, CreatedAt, owned, tenant_fk
-from database.models.enums import RATE_MODE, QUOTE_STATUS, COMMERCIAL_TYPE, SOURCING_STATUS
+from database.models.enums import RATE_MODE, QUOTE_STATUS, COMMERCIAL_TYPE, CUSTOMER_ROLE, SOURCING_STATUS
 
 
 class QuoteRequest(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
@@ -28,6 +28,8 @@ class QuoteRequest(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     requested_currency: Mapped[str | None] = mapped_column(String(3))
     dangerous_goods: Mapped[bool | None] = mapped_column(Boolean)
     incoterm: Mapped[str | None] = mapped_column(String(50))
+    # BUYER/SELLER/UNKNOWN; NULL only on legacy rows created before migration 0007.
+    customer_role: Mapped[str | None] = mapped_column(CUSTOMER_ROLE)
     commodity: Mapped[str | None] = mapped_column(String(255))
     gross_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
     sourcing_status: Mapped[str] = mapped_column(SOURCING_STATUS, default="NONE", server_default="NONE")

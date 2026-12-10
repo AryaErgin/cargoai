@@ -202,3 +202,46 @@ def test_optional_cargo_facts_accepted(sourcing_world, client, extra):
 def test_commodity_length_limit(sourcing_world, client):
     assert client.post("/sourcing/requests", json={**payload(sourcing_world), "commodity": "x" * 256}).status_code == 422
     assert client.post("/sourcing/requests", json={**payload(sourcing_world), "commodity": "x" * 255}).status_code == 200
+
+
+# --- v4: customer role ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("role,incoterm", [("BUYER", "DAP"), ("buyer", "DDP"), ("SELLER", "EXW")])
+def test_rfq_not_required_is_422_with_code_only(sourcing_world, client, role, incoterm):
+    response = client.post("/sourcing/requests", json=payload(sourcing_world, incoterm=incoterm, customer_role=role))
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert set(detail) == {"status", "error"} and detail["status"] == "RFQ_NOT_REQUIRED"
+    text = json.dumps(response.json()).lower()
+    assert "metadata" not in text and "note_code" not in text and "arranges_carriage" not in text
+    assert sourcing_world.session.scalar(select(CarrierRFQ).limit(1)) is None
+
+
+@pytest.mark.parametrize("role", ["BUYER", "seller", " Unknown ", "", None])
+def test_customer_role_accepted(sourcing_world, client, role):
+    body = {**payload(sourcing_world, incoterm="FOB"), "customer_role": role}
+    response = client.post("/sourcing/requests", json=body)
+    assert response.status_code == 200, response.text
+    assert set(response.json()) == START_KEYS  # the role is never echoed
+
+
+@pytest.mark.parametrize("role", ["SHIPPER", 1, True, ["BUYER"], {"role": "BUYER"}])
+def test_invalid_customer_role_rejected(sourcing_world, client, role):
+    body = {**payload(sourcing_world), "customer_role": role}
+    assert client.post("/sourcing/requests", json=body).status_code == 422
+
+
+def test_lookups_return_tenant_default_customer_role(sourcing_world, sourcing_engine, client, monkeypatch):
+    import api.lookups as lookups
+    from database.repositories.tenant_repository import set_default_customer_role
+    monkeypatch.setattr(lookups, "get_engine", lambda: sourcing_engine)
+    world = sourcing_world
+    assert client.get("/quote/lookups").json()["default_customer_role"] == "UNKNOWN"
+    other = world.new_tenant("lookup-other")
+    set_default_customer_role(world.session, other, "SELLER")
+    world.session.commit()
+    assert client.get("/quote/lookups").json()["default_customer_role"] == "UNKNOWN"  # other tenant ignored
+    set_default_customer_role(world.session, world.tenant_id, "BUYER")
+    world.session.commit()
+    body = client.get("/quote/lookups").json()
+    assert body["default_customer_role"] == "BUYER" and "tenant_type" not in body

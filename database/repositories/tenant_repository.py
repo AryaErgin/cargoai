@@ -58,3 +58,23 @@ def set_rfq_sender(session, tenant_id, *, name=None, email=None, phone=None):
 
 def rfq_sender(tenant):
     return {"name": tenant.rfq_sender_name, "email": tenant.rfq_sender_email, "phone": tenant.rfq_sender_phone}
+
+
+CUSTOMER_ROLES = ("BUYER", "SELLER", "UNKNOWN")
+
+
+def set_default_customer_role(session, tenant_id, role):
+    """Tenant-wide default for new sourcing requests (BUYER/SELLER/UNKNOWN)."""
+    tenant = get_tenant(session, tenant_id)
+    if tenant is None:
+        raise LookupError("Tenant not found")
+    role = role.strip().upper() if isinstance(role, str) else role
+    if role not in CUSTOMER_ROLES:
+        raise ValueError(f"Default customer role must be one of {', '.join(CUSTOMER_ROLES)}")
+    tenant.default_customer_role = role
+    session.flush()
+    return tenant_defaults(tenant)
+
+
+def tenant_defaults(tenant):
+    return {"tenant_type": tenant.tenant_type, "default_customer_role": tenant.default_customer_role}

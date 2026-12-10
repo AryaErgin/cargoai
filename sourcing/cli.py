@@ -8,6 +8,7 @@
     python -m sourcing.cli mark-sent RFQ_ID [--sent-at ISO8601]
     python -m sourcing.cli export-eml RFQ_ID --output PATH [--from-address ADDRESS]
     python -m sourcing.cli sender [--name TEXT] [--email ADDRESS] [--phone TEXT] [--clear]
+    python -m sourcing.cli defaults [--customer-role BUYER|SELLER|UNKNOWN]
 
 Tenant defaults to CARGOAI_DEMO_TENANT_ID. Nothing is ever sent from this tool.
 """
@@ -56,6 +57,9 @@ def _parser():
     sender.add_argument("--email")
     sender.add_argument("--phone")
     sender.add_argument("--clear", action="store_true", help="remove the whole sender profile")
+    defaults = commands.add_parser("defaults", help="show or set tenant defaults (default customer role for "
+                                   "new sourcing requests; decides requested charges with the incoterm)")
+    defaults.add_argument("--customer-role", choices=["BUYER", "SELLER", "UNKNOWN"], type=str.upper)
     return parser
 
 
@@ -105,6 +109,13 @@ def _run(session, tenant_id, args):
         return {"rfq_id": str(args.rfq_id), "written": str(args.output), "bytes": len(eml), "sent": False}
     if args.command == "sender":
         return _sender(session, tenant_id, args)
+    if args.command == "defaults":
+        if args.customer_role is not None:
+            return tenant_repository.set_default_customer_role(session, tenant_id, args.customer_role)
+        tenant = tenant_repository.get_tenant(session, tenant_id)
+        if tenant is None:
+            raise LookupError("Tenant not found")
+        return tenant_repository.tenant_defaults(tenant)
     raise SourcingError(f"Unknown command {args.command}")
 
 

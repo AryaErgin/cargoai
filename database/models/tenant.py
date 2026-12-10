@@ -2,6 +2,7 @@ from sqlalchemy import Boolean, String, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base, UUIDPrimaryKey, Timestamps
+from database.models.enums import CUSTOMER_ROLE, TENANT_TYPE
 
 
 class Tenant(UUIDPrimaryKey, Timestamps, Base):
@@ -15,3 +16,7 @@ class Tenant(UUIDPrimaryKey, Timestamps, Base):
     rfq_sender_name: Mapped[str | None] = mapped_column(String(255))
     rfq_sender_email: Mapped[str | None] = mapped_column(String(320))
     rfq_sender_phone: Mapped[str | None] = mapped_column(String(40))
+    # Model A preparation (docs/vision.md): only FORWARDER is used today.
+    tenant_type: Mapped[str] = mapped_column(TENANT_TYPE, default="FORWARDER", server_default="FORWARDER")
+    # Default customer role for new sourcing requests when the operator does not choose one.
+    default_customer_role: Mapped[str] = mapped_column(CUSTOMER_ROLE, default="UNKNOWN", server_default="UNKNOWN")

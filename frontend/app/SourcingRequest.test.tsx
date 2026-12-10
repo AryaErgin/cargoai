@@ -108,6 +108,7 @@ describe("Request carrier rates panel", () => {
     expect(body).toEqual({
       origin_location_id: "origin", destination_location_id: "dest", equipment_type_id: "equip", container_count: 2,
       effective_date: "2026-10-15", requested_currency: "USD", dangerous_goods: false, incoterm: "FOB",
+      customer_role: "UNKNOWN", // lookups mock has no tenant default -> UNKNOWN (v4)
     });
     expect(JSON.stringify(body)).not.toMatch(/tenant/i);
     expect(screen.queryByRole("button", { name: "Request carrier rates" })).toBeNull();
