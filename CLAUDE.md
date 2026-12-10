@@ -1,3 +1,5 @@
+Önce AGENTS.md'yi oku; her grubun sonunda Devir günlüğüne bir satır ekle.
+
 # CargoAI – project guide for Claude
 
 Always reply to the user in Turkish. Code, comments, commit messages and docs stay in English.

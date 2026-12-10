@@ -1,0 +1,192 @@
+# CargoAI — Ajan devir dosyası (Codex + Claude Code)
+
+> Bu dosya, projede çalışan her yapay zeka ajanının (OpenAI Codex, Claude Code) ve insanın **ilk okuyacağı** dosyadır.
+> Kullanıcıya her zaman **Türkçe** cevap ver. Kod, yorumlar, commit mesajları ve teknik dokümanlar İngilizce kalır.
+> Son güncelleme: 10 Aralık 2026 (İstanbul).
+
+---
+
+## 1. Proje ne?
+
+**CargoAI**, freight forwarding (lojistik aracılığı) işini otomatikleştiren bir yazılım.
+Forwarder'ın en çok vakit harcadığı akış: müşteri talebini okumak → taşıyıcılardan fiyat toplamak → fiyatları karşılaştırmak → müşteriye teklif hazırlamak.
+
+**İş modeli**
+- **Model B (şimdi):** Forwarder'lara SaaS. Konumlandırma: **"fiyatlama uzmanının asistanı"** — personel azaltmak değil, aynı ekibin daha hızlı ve daha çok teklif çıkarması.
+- **Model A (uzun vade, sadece not):** Yük sahibi ↔ taşıyıcı aracısız platform. Satış dilinde, UI metinlerinde, sunumlarda **kullanılmaz**.
+
+**Farklılaşma (her teknik kararda bunu koru)**
+1. Her kanaldan taşıyıcı fiyatı: mail, Excel/PDF tarife, yapıştırılan WhatsApp metni / ekran görüntüsü → tek tablo.
+2. Kaynağı görünen rakam: her fiyat satırı tek tıkla kaynağına (mail metni, Excel hücresi, PDF sayfası, görsel bölgesi) bağlanır.
+3. Türkiye'ye özgü: Türk limanları/terminalleri, yerel masraf kalemleri, GTİP, TRY/EUR/USD, Türkçe/İngilizce karışık yazışma, Türk sayı biçimi (`1.250,00`).
+4. Üç kural: **LLM fiyat hesaplamaz · onaysız hiçbir şey gönderilmez · forwarder'ın yerine geçilmez.**
+
+Rakipler (Avrupa): Nexcade, 5U AI, Freightmate. Türkiye'de yerleşik rakip yok; pencere ~12-18 ay.
+
+---
+
+## 2. Değişmez teknik kurallar
+
+- `pricing/`, `rate_management/`, `sourcing/` içinde **hiçbir LLM/OpenAI çağrısı yok.** Bunu doğrulayan otomatik test var; kırma.
+- Para hep `Decimal`. Float yok. Belirsiz sayı biçimi → operatöre sorulur.
+- Çok kiracılı (multi-tenant) DB: her iş sorgusu `tenant_id` ile sınırlı, repository'ler üzerinden. Kiracılar arası referans yok.
+- Şema değişikliği = yeni Alembic migration (`migrations/versions/`). Eski migration düzenlenmez.
+- `app/` altındaki mevcut parser prompt'ları, `schemas/`, mevcut `evaluation/` ve `data/` dosyalarına görev açıkça söylemedikçe dokunulmaz. Dokunulursa önce ve sonra benchmark çalıştırılır, fark raporlanır.
+- Testlerde gerçek OpenAI, mail veya taşıyıcı çağrısı yok — hepsi mock.
+- Sırlar (`OPENAI_API_KEY`, `DATABASE_URL`) sadece backend'de; asla commit edilmez, frontend'e gitmez. `.env` git'e girmez.
+- Tarayıcıya / müşteriye açık API'ye **alış fiyatı, taşıyıcı adı/e-postası** sızmaz. Taşıyıcıya giden maile **müşteri adı, satış fiyatı, hedef fiyat** sızmaz.
+- Mail gönderimi yok: sadece taslak + `.eml` dışa aktarma + "elle gönderildi" işareti.
+- Kimlik doğrulama henüz yok: API sadece loopback + `CARGOAI_LOCAL_DEMO=1` demo modunda çalışır. Operatör ekranı sadece `CARGOAI_LOCAL_INTERNAL_OPERATOR=1` + demo tenant.
+- Bir test kalırsa testi geçsin diye değiştirme: önce istenen davranış değişikliği mi, gerçek hata mı, onu kanıtla. Gerçek hataysa **kodu** düzelt.
+
+---
+
+## 3. Repo ve komutlar (Windows PowerShell)
+
+```
+app/          LLM ayrıştırıcılar (spot, tender), email intake
+api/          FastAPI
+frontend/     Next.js (App Router, TS, plain CSS, Vitest)
+pricing/      Deterministik deniz FCL fiyat motoru
+rate_management/  Sürümlü navlun tabloları
+sourcing/     Tedarik ajanı (taşıyıcı seçimi, RFQ şablonu, CLI) — LLM yok
+database/     Modeller, repository'ler, seed
+migrations/   Alembic
+docs/         vision.md, plans/
+tests/        Backend testleri
+```
+
+İlk kurulum (yeni bilgisayarda):
+```powershell
+git clone https://github.com/AryaErgin/cargoai.git
+cd cargoai
+git checkout tedarik-ajani
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+# .env dosyasını KENDİN oluştur: OPENAI_API_KEY=..., DATABASE_URL=sqlite:///./cargoai.db
+```
+
+Testler:
+```powershell
+$env:OPENAI_API_KEY = "offline-test-placeholder"   # testler LLM'i mock'lar
+python -m pytest tests -q
+cd frontend; npm install; npm test -- --run; npx tsc --noEmit
+```
+
+Demo: `.\start-backend.ps1` ve `.\start-frontend.ps1` (ayrı terminallerde), sonra http://localhost:3000.
+CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, defaults, ...).
+
+---
+
+## 4. Okunması gereken belgeler (öncelik sırasıyla)
+
+1. **Bu dosya.**
+2. `docs/vision.md` — vizyon, roller (FORWARDER/SHIPPER/CARRIER), yol haritası.
+3. `docs/plans/2026-11-09-carrier-sourcing-agent.md` — ana plan:
+   - Bölüm 17: kullanıcının 1. aşama kararları
+   - Bölüm 18 (18.1–18.19): **Aşama 2a** planı (taşıyıcı cevaplarını okuma)
+   - Bölüm 18.20: 2a için kullanıcı kararları
+   - Bölüm 19: **Aşama 2b** planı (farklılaşma)
+4. `CLAUDE.md` — Claude Code'un proje kuralları (aynı kurallar burada da geçerli).
+5. `.claude/agents/*.md` — rol tanımları (architect, backend-developer, frontend-developer, test-engineer, code-reviewer). Codex alt ajan kullanmasa da bunları **kontrol listesi** olarak kullan.
+
+---
+
+## 5. Şu anki durum (10 Aralık 2026)
+
+- Dal **`tedarik-ajani`**. Son uygulama commit’i `60064a6`, başlangıç noktası `2421cf6`. Bu kaydı içeren devir commit’i için `git log -1 --oneline -- AGENTS.md` çalıştır.
+- Grup sonu testleri: **1.152 backend testi ve 5 alt test** (WSL Ubuntu), **230 frontend testi** (Windows) geçti. TypeScript tip kontrolü geçti. Backend paketinde FastAPI'nin OpenTelemetry kullanımıyla ilgili bir bağımlılık uyarısı görüldü.
+- Bitti:
+  - Talep ayrıştırma, fiyat motoru, çok kiracılı DB, e-posta intake.
+  - Aşama 1 (tedarik ajanı): taşıyıcı seçimi (en fazla 5), İngilizce RFQ şablonu v4, `.eml` dışa aktarma, 48 saat cevap süresi, demo verisi, CLI, "Request carrier rates" paneli.
+  - Brüt ağırlık "total (approx. per container)", geçmiş tarih uyarısı, gönderen imzası (tenant ayarı, migration 0006).
+  - `customer_role` (BUYER/SELLER/UNKNOWN), incoterm × rol masraf kapsamı (`charge_scope`, migration 0007), `tenants.tenant_type`.
+  - `docs/vision.md`, 2a planı (bölüm 18), 2b planı (bölüm 19).
+  - Şema sapması testindeki yinelenen kısıt adı düzeltildi (`41edb41`). 6.C kararları planın 18.20, 18.21 ve 19.13 bölümlerinde kayıtlı.
+  - P2-B0 ve P2-B1/F1 tamamlandı. Pickup adresi, DDP gümrükleme hizmet ücreti ve iptal edilen RFQ'ların ayrı sayımı devrede.
+  - P2-B2/B3 tamamlandı (`2421cf6`). Migration 0009 taşıyıcı yanıt tablolarını ve RFQ'da istenen masraf kalemlerinin kaydını ekledi.
+  - P2-B3a/B4/B5 tamamlandı. RFQ v6 satıcının ön taşımasını adres varsa ister. E-posta ve yapıştırılan metin okunur. Eşleştirme aynı kiracıdaki referans kodlarını ve ileti kimliklerini kullanır. Çelişkili eşleşmeler elle incelenmek üzere adaylarla döner.
+- **Sıradaki görev P2-B6.** Yanıtı kaydetme, elle atama, yeniden atama ve yok sayma komutlarını bu işlevlere bağla (plan 18.16).
+
+---
+
+## 6. Kullanıcının verdiği kararlar (hepsi bağlayıcı)
+
+**A. Aşama 1 (bölüm 17'de kayıtlı):** butonla tetikleme; en fazla 5 taşıyıcı (rotada tanımlı olmayan ama geçmişte fiyat vermiş olanlar daha düşük öncelikle); sadece İngilizce şablon; 48 saat cevap süresi, geciken işaretlenir; saklama süresi ayarlanabilir, varsayılan 24 ay; farklı liman için gelen fiyat kaydedilmez, operatöre uyarı; taşıyıcıyla paylaşılan: POL/POD, ekipman tipi/adedi, genel yük tanımı, brüt ağırlık, cargo ready date, incoterm, DG durumu.
+
+**B. customer_role (Incoterms 2020):**
+- BUYER: EXW → pickup + origin + navlun + varış; FCA/FOB → navlun + varış; CFR/CIF/CPT/CIP → sadece varış ("navlun satıcıda" notu); DAP/DPU/DDP → RFQ gerekmez, uyarı.
+- SELLER: EXW → RFQ gerekmez, uyarı; FCA/FOB → sadece origin; CFR/CIF/CPT/CIP → origin + navlun; DAP/DPU → origin + navlun + varış (vergi hariç); DDP → hepsi.
+- UNKNOWN / belirsiz incoterm → her iki taraf.
+
+**C. 2a kararları (18.20) + son ürün kararları:**
+1. Navlunsuz kapsamlar (ör. BUYER + CIF): fiyata çevrilmez, onayda engellenir.
+2. Eksik kapsamlı fiyatlar: otomatik kabul yok; daha geniş kapsamlı talepte kullanılırsa ACK uyarısı + teklifte "Hariç:" satırı.
+3. İletişim verisi: pasif ve süresi dolmuş kayıtlar anonimleştirilir; tek kişinin kaydı talep üzerine silinebilir (`erase-contact`).
+4. Operatör modu: şimdilik sadece demo tenant; gerçek tenant giriş/güvenlik işi bitince.
+5. İstenmeyen ekipman ve süresi geçmiş geçerlilik: onayı engeller.
+6. Sayı biçimi: `1.250,00` ve `1,250.00` kabul; `1.250` / `1,250` gibi belirsizler → `AMBIGUOUS_NUMBER_FORMAT` (ACK, operatör onaylar ya da yeniden yazar).
+7. **Pickup:** SELLER + FCA/FOB/CFR/CIF/CPT/CIP/DAP/DPU/DDP için yalnızca talepte pickup adresi varsa ayrı ön taşıma satırı ve adres eklenir. BUYER + EXW için adres olmasa da satır eklenir. Diğer BUYER terimlerinde pickup istenmez.
+8. **DDP:** taşıyıcıdan sadece gümrükleme hizmet ücreti istenir; vergi ve harçlar "hariç" işaretlenir.
+9. (2b) Ek dosyalar ve görseller şimdilik **veritabanında** saklanır (boyut sınırlarıyla).
+10. (2b) Görseller LLM'e gönderilmeden önce operatör "kişisel veri yok / kırpıldı" onayını işaretler; işaretlenmezse gönderim engellenir.
+11. (2b) Müşteri teklifinde gösterim tenant ayarıdır; varsayılan **gruplu döküm** (navlun, çıkış, varış, hariç kalemler). Taşıyıcı adı ve alış fiyatı asla görünmez.
+
+**D. Öncelik sırası:** 2a → 2b → Türkiye verisi → satış demosu → giriş/güvenlik/KVKK → karayolu (TIR). Kontrol kulesi, 5PL, rezervasyon ve Model A **en sona**.
+
+---
+
+## 7. Sıradaki adımlar (sırayla)
+
+Ara adımlarda yalnızca ilgili testleri çalıştır. Grup sonunda tam backend ve frontend test paketlerini birer kez, sırayla çalıştır ve tip kontrolünü yap. Paralel çalışan ajanlar ikinci bir tam test çalışması başlatmasın. Öz-incelemeden sonra devir satırını ekle, commit'le, `git push origin tedarik-ajani` ile gönder ve sonucu Türkçe özetle.
+
+1. **Durum kontrolü:** `git pull --ff-only`, `git log -5` ve Devir günlüğünden son durumu doğrula.
+2. **P2-B6:** Yanıt kaydı, atama, yeniden atama ve yok sayma komutları.
+3. **Aşama 2a devamı:** P2-B6 sonrasında bölüm 18.16'daki sırayı izle. Pickup adresi migration 0008'de, yanıt tabloları 0009'da.
+4. **Aşama 2b** (bölüm 19) — **kullanıcı onay verince:** Excel/PDF tarife okuma, WhatsApp metni/ekran görüntüsü, kaynak bağlantısı, karşılaştırma tablosu, müşteriye TR/EN teklif maili, hatırlatma listesi, düzeltme kaydı. Migration 0010–0011.
+5. **Türkiye verisi:** Türk limanları/terminalleri alias'larıyla, yerel masraf kalemleri, GTİP, TRY/EUR/USD, TR/EN karışık yazışma benchmark'ı.
+6. **Satış demosu:** tamamen sentetik ama gerçekçi veri (5-6 taşıyıcı, TR rotaları, mail/Excel/WhatsApp cevapları), tek komutla kurulum betiği, `docs/demo-script.md` (3 dakikalık akış), ekranda "Demo verisi" etiketi.
+7. **Giriş, güvenlik, KVKK** (gerçek pilot verisinden önce şart): kullanıcı girişi ve roller, PostgreSQL + satır düzeyi tenant izolasyonu, sır yönetimi, log/izleme, yedekleme, KVKK veri haritası ve aydınlatma metni taslağı. Önce plan, kullanıcı onayı.
+8. **Karayolu (TIR) modu:** FTL/LTL Türkiye-Avrupa. Önce plan, kullanıcı onayı.
+
+**Onay kuralı:** Yeni bir aşamanın (2b, 5, 6, 7, 8) koduna kullanıcı onayı olmadan başlama; önce kısa Türkçe plan özeti ver.
+
+---
+
+## 8. Grup sonu öz-inceleme kontrol listesi
+
+- Testler: `python -m pytest tests -q`, `npm test -- --run`, `npx tsc --noEmit` hepsi yeşil mi?
+- Yeni kod için: mutlu yol, eksik/belirsiz girdi, kiracı izolasyonu (A, B'yi göremez), LLM hatası/zaman aşımı (mock), para/yuvarlama kenar durumları test edildi mi?
+- `pricing/`, `rate_management/`, `sourcing/` içine LLM girdi mi? (Girmemeli.)
+- Alış fiyatı / taşıyıcı bilgisi tarayıcıya, müşteri bilgisi taşıyıcıya sızıyor mu?
+- Kullanıcı/mail kaynaklı her girdide boyut sınırı var mı? Mail içeriği LLM'e giderken prompt injection riski ele alındı mı?
+- Şema değiştiyse migration var mı, ileri ve geri çalışıyor mu?
+- Gereksiz karmaşıklık, tekrar eden kod var mı?
+
+---
+
+## 9. İki ajanla çalışma protokolü (Claude Code ↔ Codex)
+
+- Aynı anda **tek ajan** çalışır. Başlarken `git pull`, bitirirken **commit + push** (yarım iş bile olsa, net bir WIP commit mesajıyla).
+- Bitirirken bu dosyanın sonundaki **Devir günlüğü**ne bir satır ekle: tarih, ajan, ne yapıldı, testler, sıradaki adım, açık sorular.
+- Kullanım limiti yaklaşırsa: o anki küçük görevi bitir, commit + push, günlüğe "nerede kaldım" yaz.
+- Kararlar sadece kullanıcıdan gelir. Belirsizse sor; tahmin edip büyük değişiklik yapma.
+
+---
+
+## 10. İş tarafı bağlam (kod dışı)
+
+- Kurucular: Kaan ve proje ortağı (repo sahibi). Kullanıcılar yazılımcı değil; açıklamaları sade Türkçe yap.
+- Paralel iş: Kaan'ın babası (PSA BDP Türkiye) ve 10 forwarder ile görüşmeler, ardından 2-3 forwarder'da 4 haftalık ücretsiz pilot. Görüşmelerden gelen geri bildirimler önceliği değiştirebilir.
+- Hedef (13-20 hafta): ölçülmüş zaman tasarrufu olan 2-3 pilot ve ilk ücretli sözleşme.
+- Gerçek şirket/müşteri verisi **izinsiz ve anonimleştirilmeden** sisteme girmez.
+
+---
+
+## Devir günlüğü
+
+| Tarih | Ajan | Yapılan | Testler | Sıradaki adım / açık sorular |
+| --- | --- | --- | --- | --- |
+| 2026-12-10 | Claude Code | customer_role + incoterm × rol kapsamı, vision.md, tenant_type, 2a ve 2b planları; push `1be8d3a` | 770 BE / 212 FE geçti | Bölüm 7 adım 1-3. 6.C'nin 7-11. maddeleri plana işlendi mi kontrol et. |
+| 2026-12-10 | Codex | `60064a6` · P2-B3a/B4/B5. RFQ v6 pickup kapsamı, e-posta ve metin okuma, alıntıları ayıklama, kiracıya göre RFQ eşleştirme ve elle inceleme önerileri tamamlandı. | 1.152 backend + 5 alt test, 230 frontend ve TypeScript geçti. | P2-B6 ile yanıt kaydı ve atama komutlarına geç. Açık pickup sorusu kalmadı. |
