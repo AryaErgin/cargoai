@@ -292,7 +292,7 @@ def test_status_counts_overdue_and_rate_available(drafted):
     request_id = UUID(result["quote_request_id"])
     status = service.get_sourcing_status(world.session, world.tenant_id, request_id, now=FIXED_NOW)
     assert status == {"quote_request_id": str(request_id), "sourcing_status": "RFQ_DRAFTED", "rfq_drafts": 2,
-                      "rfqs_sent": 0, "replies_received": 0, "rate_available": False, "rfqs_overdue": 0}
+                      "rfqs_sent": 0, "rfqs_cancelled": 0, "replies_received": 0, "rate_available": False, "rfqs_overdue": 0}
     service.approve_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW)
     service.mark_rfq_sent(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=5))
     later = FIXED_NOW + timedelta(hours=49)
@@ -317,6 +317,81 @@ def test_internal_views_include_review_data(drafted):
         service.list_requests(world.session, world.tenant_id, limit=5000)
     with pytest.raises(SourcingNotFound):
         service.get_rfq(world.session, world.tenant_id, uuid4())
+
+
+# --- P2-B1: derived RFQ counts (plan 18.13) -------------------------------------------------------
+
+DERIVED = ("rfq_drafts", "rfqs_sent", "rfqs_cancelled", "replies_received")
+
+
+def derived(mapping):
+    return {key: mapping[key] for key in DERIVED}
+
+
+def assert_views_agree(world, result):
+    request_id = UUID(result["quote_request_id"])
+    status = service.get_sourcing_status(world.session, world.tenant_id, request_id, now=FIXED_NOW)
+    detail = service.get_request_detail(world.session, world.tenant_id, request_id, now=FIXED_NOW)
+    [summary] = [row for row in service.list_requests(world.session, world.tenant_id, now=FIXED_NOW)
+                 if row["quote_request_id"] == result["quote_request_id"]]
+    assert derived(status) == derived(detail) == derived(summary)
+    return derived(status)
+
+
+def test_cancel_after_sent_is_not_counted_as_sent(drafted):
+    world, result, (first, _) = drafted
+    service.approve_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW)
+    service.mark_rfq_sent(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=5))
+    assert assert_views_agree(world, result) == {"rfq_drafts": 2, "rfqs_sent": 1, "rfqs_cancelled": 0,
+                                                 "replies_received": 0}
+    service.cancel_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=10))
+    assert first.sent_at is not None  # audit trail is kept
+    assert assert_views_agree(world, result) == {"rfq_drafts": 1, "rfqs_sent": 0, "rfqs_cancelled": 1,
+                                                 "replies_received": 0}
+
+
+def test_replied_counts_as_sent_and_reply(drafted):
+    world, result, (first, second) = drafted
+    service.approve_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW)
+    service.mark_rfq_sent(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=5))
+    first.status = "REPLIED"  # no code path sets REPLIED yet (P2-B6)
+    second.status = "REPLIED"  # REPLIED without sent_at still counts as sent
+    assert second.sent_at is None
+    world.session.flush()
+    assert assert_views_agree(world, result) == {"rfq_drafts": 2, "rfqs_sent": 2, "rfqs_cancelled": 0,
+                                                 "replies_received": 2}
+
+
+def test_closed_counts_as_sent(drafted):
+    world, result, (first, second) = drafted
+    first.status, first.sent_at = "CLOSED", FIXED_NOW
+    world.session.flush()
+    service.cancel_rfq(world.session, world.tenant_id, second.id, now=FIXED_NOW)
+    assert assert_views_agree(world, result) == {"rfq_drafts": 1, "rfqs_sent": 1, "rfqs_cancelled": 1,
+                                                 "replies_received": 0}
+
+
+def test_summary_keeps_raw_status_histogram(drafted):
+    world, result, (first, _) = drafted
+    service.cancel_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW)
+    detail = service.get_request_detail(world.session, world.tenant_id, UUID(result["quote_request_id"]), now=FIXED_NOW)
+    assert detail["rfq_counts"] == {"DRAFT": 1, "CANCELLED": 1}
+    assert derived(detail) == {"rfq_drafts": 1, "rfqs_sent": 0, "rfqs_cancelled": 1, "replies_received": 0}
+
+
+def test_derived_counts_are_tenant_scoped(drafted):
+    world, result, (first, _) = drafted
+    other = world.new_tenant("other")
+    world.carrier(other, "Other Carrier", capabilities=[{"origin_country_code": "TR", "destination_country_code": "CN"}])
+    theirs = service.start_sourcing(world.session, other, world.request(), now=FIXED_NOW)
+    for rfq in rfqs_of(world, theirs):
+        service.cancel_rfq(world.session, other, rfq.id, now=FIXED_NOW)
+    assert assert_views_agree(world, result) == {"rfq_drafts": 2, "rfqs_sent": 0, "rfqs_cancelled": 0,
+                                                 "replies_received": 0}
+    assert [row["quote_request_id"] for row in service.list_requests(world.session, world.tenant_id, now=FIXED_NOW)] \
+        == [result["quote_request_id"]]
+    with pytest.raises(SourcingNotFound):
+        service.get_sourcing_status(world.session, world.tenant_id, UUID(theirs["quote_request_id"]), now=FIXED_NOW)
 
 
 # --- Optional commodity / gross weight and the idempotency key -------------------------------------

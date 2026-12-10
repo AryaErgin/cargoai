@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, timedelta
 import json
 import re
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -15,7 +15,7 @@ from sourcing import service
 
 pytestmark = pytest.mark.usefixtures("no_network")
 START_KEYS = {"quote_request_id", "sourcing_status", "rfq_drafts_created", "already_existed", "nothing_sent"}
-STATUS_KEYS = {"quote_request_id", "sourcing_status", "rfq_drafts", "rfqs_sent", "replies_received",
+STATUS_KEYS = {"quote_request_id", "sourcing_status", "rfq_drafts", "rfqs_sent", "rfqs_cancelled", "replies_received",
                "rate_available", "rfqs_overdue"}
 
 
@@ -278,3 +278,24 @@ def test_pickup_address_too_long_is_422_without_writes(sourcing_world, client):
 def test_pickup_address_wrong_type_is_422(sourcing_world, client, address):
     body = {**payload(sourcing_world), "pickup_address": address}
     assert client.post("/sourcing/requests", json=body).status_code == 422
+
+
+def test_status_reports_cancel_after_sent_with_allowlisted_keys(sourcing_world, client):
+    world = sourcing_world
+    body = client.post("/sourcing/requests", json=payload(world)).json()
+    request_id = UUID(body["quote_request_id"])
+    first, second = sorted(world.session.scalars(select(CarrierRFQ).where(CarrierRFQ.quote_request_id == request_id)),
+                           key=lambda rfq: rfq.reference_code)
+    service.approve_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW)
+    service.mark_rfq_sent(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=5))
+    service.cancel_rfq(world.session, world.tenant_id, first.id, now=FIXED_NOW + timedelta(minutes=10))
+    second.status = "REPLIED"
+    world.session.commit()
+    response = client.get(f"/sourcing/requests/{request_id}")
+    assert response.status_code == 200 and set(response.json()) == STATUS_KEYS
+    status = response.json()
+    assert {key: status[key] for key in ("rfq_drafts", "rfqs_sent", "rfqs_cancelled", "replies_received")} == \
+        {"rfq_drafts": 1, "rfqs_sent": 1, "rfqs_cancelled": 1, "replies_received": 1}
+    internal = service.get_request_detail(world.session, world.tenant_id, request_id, now=FIXED_NOW)
+    assert {key: internal[key] for key in ("rfq_drafts", "rfqs_sent", "rfqs_cancelled", "replies_received")} == \
+        {key: status[key] for key in ("rfq_drafts", "rfqs_sent", "rfqs_cancelled", "replies_received")}

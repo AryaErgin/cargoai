@@ -49,6 +49,19 @@ describe("response parsing", () => {
     expect(parseStatusResult({ ...base, rfqs_overdue: 1 })).toMatchObject({ rfqs_overdue: 1 });
   });
 
+  it("accepts an optional cancelled count (absent or null -> null)", () => {
+    const base = { quote_request_id: "qr-1", sourcing_status: "AWAITING_REPLIES", rfq_drafts: 1, rfqs_sent: 0, replies_received: 0, rate_available: false };
+    expect(parseStatusResult(base).rfqs_cancelled).toBeNull();
+    expect(parseStatusResult({ ...base, rfqs_cancelled: null }).rfqs_cancelled).toBeNull();
+    expect(parseStatusResult({ ...base, rfqs_cancelled: 0 }).rfqs_cancelled).toBe(0);
+    expect(parseStatusResult({ ...base, rfqs_cancelled: 1 })).toMatchObject({ rfqs_sent: 0, rfqs_cancelled: 1 });
+  });
+
+  it.each([-1, 1.5, "1", true, {}, [], Number.NaN])("rejects an invalid cancelled count %s", value => {
+    const base = { quote_request_id: "qr-1", sourcing_status: "AWAITING_REPLIES", rfq_drafts: 1, rfqs_sent: 0, replies_received: 0, rate_available: false };
+    expect(() => parseStatusResult({ ...base, rfqs_cancelled: value })).toThrow(/unexpected/);
+  });
+
   it("rejects malformed responses", () => {
     expect(() => parseStartResult({ quote_request_id: "qr", rfq_drafts_created: "3", already_existed: false, nothing_sent: true })).toThrow(/unexpected/);
     expect(() => parseStatusResult({ quote_request_id: "qr", rfq_drafts: -1, rfqs_sent: 0, replies_received: 0, rate_available: false })).toThrow(/unexpected/);

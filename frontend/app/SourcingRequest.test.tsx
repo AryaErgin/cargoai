@@ -173,6 +173,38 @@ describe("Request carrier rates panel", () => {
     expect(init?.method).toBe("GET");
   });
 
+  it("labels drafts as prepared and shows cancelled RFQs only when there are any", async () => {
+    await calculateWithoutRate();
+    fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
+    await screen.findByText(/3 RFQ drafts prepared/);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+    let details = await screen.findByLabelText("Sourcing status");
+    expect(details.textContent).toContain("RFQs prepared3");
+    expect(details.textContent).not.toContain("Cancelled");
+    statusHandler = async () => response({ ...status, rfqs_cancelled: 0, ...leaks });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+    await waitFor(() => expect(sourcingCalls().length).toBe(3));
+    details = await screen.findByLabelText("Sourcing status");
+    expect(details.textContent).not.toContain("Cancelled");
+    statusHandler = async () => response({ ...status, rfq_drafts: 2, rfqs_sent: 0, rfqs_cancelled: 1, ...leaks });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+    await waitFor(() => expect(screen.getByLabelText("Sourcing status").textContent).toContain("Cancelled RFQs1"));
+    details = screen.getByLabelText("Sourcing status");
+    expect(details.textContent).toContain("RFQs prepared2");
+    expect(details.textContent).toContain("RFQs sent0");
+    expectNoLeaks();
+  });
+
+  it("shows an error for an invalid cancelled count", async () => {
+    statusHandler = async () => response({ ...status, rfqs_cancelled: -1 });
+    await calculateWithoutRate();
+    fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
+    await screen.findByText(/3 RFQ drafts prepared/);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+    await waitFor(() => expect(screen.getAllByRole("alert").some(node => /unexpected/i.test(node.textContent ?? ""))).toBe(true));
+    expect(screen.queryByLabelText("Sourcing status")).toBeNull();
+  });
+
   it("shows status errors visibly", async () => {
     statusHandler = async () => response({ detail: { status: "NOT_FOUND", error: "Sourcing request not found" } }, 404);
     await calculateWithoutRate();

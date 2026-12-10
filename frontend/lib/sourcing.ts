@@ -79,6 +79,8 @@ export type SourcingStatusResult = {
   sourcing_status: SourcingStatus | null;
   rfq_drafts: number;
   rfqs_sent: number;
+  /** RFQs cancelled (also after sending); null when an older backend omits it. */
+  rfqs_cancelled: number | null;
   replies_received: number;
   rate_available: boolean;
   rfqs_overdue: number | null;
@@ -195,6 +197,7 @@ export function parseStatusResult(data: unknown): SourcingStatusResult {
     sourcing_status: status(data.sourcing_status),
     rfq_drafts: count(data.rfq_drafts),
     rfqs_sent: count(data.rfqs_sent),
+    rfqs_cancelled: data.rfqs_cancelled === undefined || data.rfqs_cancelled === null ? null : count(data.rfqs_cancelled),
     replies_received: count(data.replies_received),
     rate_available: flag(data.rate_available),
     rfqs_overdue: data.rfqs_overdue === undefined || data.rfqs_overdue === null ? null : count(data.rfqs_overdue),

@@ -44,4 +44,4 @@ def start_sourcing(request: StartSourcing, tenant_id: UUID = Depends(local_demo_
 def sourcing_status(quote_request_id: UUID, tenant_id: UUID = Depends(local_demo_tenant)):
     result = execute(service.get_sourcing_status, tenant_id, quote_request_id)
     return {key: result[key] for key in ("quote_request_id", "sourcing_status", "rfq_drafts", "rfqs_sent",
-                                         "replies_received", "rate_available", "rfqs_overdue")}
+                                         "rfqs_cancelled", "replies_received", "rate_available", "rfqs_overdue")}

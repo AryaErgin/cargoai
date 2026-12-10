@@ -105,8 +105,9 @@ export default function SourcingRequest({ request, onRecalculate, blockedReason 
     {noCarrier && <p role="status">No suitable carrier configured. Add rates manually or configure carriers for this lane.</p>}
     {status && <dl className="sourcing-status" aria-label="Sourcing status">
       <dt>Status</dt><dd>{status.sourcing_status ? STATUS_LABELS[status.sourcing_status] : "Not provided"}</dd>
-      <dt>RFQ drafts</dt><dd>{status.rfq_drafts}</dd>
+      <dt>RFQs prepared</dt><dd>{status.rfq_drafts}</dd>
       <dt>RFQs sent</dt><dd>{status.rfqs_sent}</dd>
+      {status.rfqs_cancelled !== null && status.rfqs_cancelled > 0 && <><dt>Cancelled RFQs</dt><dd>{status.rfqs_cancelled}</dd></>}
       <dt>Replies received</dt><dd>{status.replies_received}</dd>
       {status.rfqs_overdue !== null && <><dt>Overdue RFQs</dt><dd>{status.rfqs_overdue}</dd></>}
     </dl>}

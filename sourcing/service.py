@@ -26,6 +26,7 @@ from sourcing.models import MarkSent, RFQDraftUpdate, StartSourcing
 from sourcing.outbound import SendResult, build_outbound, render_eml
 from sourcing.reference import new_outbound_message_id, new_reference_code
 from sourcing.rfq_template import TEMPLATE_VERSION, RFQContext, charge_scope, render_rfq
+from sourcing.status_counts import rfq_counts
 
 MODE = "OCEAN_FCL"
 
@@ -303,9 +304,7 @@ def get_sourcing_status(session, tenant_id, quote_request_id, *, now=None):
     row = _sourcing_request(session, tenant_id, quote_request_id)
     rfqs = list_carrier_rfqs(session, tenant_id, quote_request_id=row.id)
     return {"quote_request_id": str(row.id), "sourcing_status": row.sourcing_status,
-            "rfq_drafts": sum(1 for rfq in rfqs if rfq.status != "CANCELLED"),
-            "rfqs_sent": sum(1 for rfq in rfqs if rfq.sent_at is not None),
-            "replies_received": sum(1 for rfq in rfqs if rfq.status == "REPLIED"),
+            **rfq_counts(rfqs),
             "rate_available": _rate_available(session, tenant_id, row),
             "rfqs_overdue": count_overdue(rfqs, _now(now))}
 
@@ -339,7 +338,7 @@ def _request_summary(session, tenant_id, row, now):
             "created_at": _iso(row.created_at), "origin": origin.name if origin else None,
             "destination": destination.name if destination else None,
             "equipment": equipment.canonical_code if equipment else None, "container_count": row.container_count,
-            "effective_date": _iso(row.effective_date), "rfq_counts": counts,
+            "effective_date": _iso(row.effective_date), "rfq_counts": counts, **rfq_counts(rfqs),
             "rfqs_overdue": count_overdue(rfqs, now)}
 
 
