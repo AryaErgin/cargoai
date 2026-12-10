@@ -178,6 +178,7 @@ def read_inland_tariff(content, *, resolve_port, default_currency=None, basis="P
     if default_currency is not None and default_currency not in ISO_CURRENCIES:
         raise ValueError("default_currency must be a supported ISO currency code")
     result = {"rows": [], "issues": [], "column_mapping": {}, "sheet_count": len(sheets),
+              "sheets": [name for name, grid in sheets.items() if grid],
               "mapping_source": None, "header_fingerprint": None}
     fingerprint, seen, ports, sources = [], {}, {}, set()
     limit = inland_tariff_max_rows()

@@ -125,12 +125,12 @@ def _mapping(grid, mapper):
     for column in (*mapped.equipment_columns, *mapped.charge_columns):
         if not headers.get(column.column, {}).get("text"):
             raise FileRejected("INVALID_COLUMN_MAPPING")
-    if any(_names_other_equipment(headers[c.column]["text"], c.equipment) for c in mapped.equipment_columns):
+    if any(names_other_equipment(headers[c.column]["text"], c.equipment) for c in mapped.equipment_columns):
         raise FileRejected("INVALID_COLUMN_MAPPING")
     return mapped, True
 
 
-def _names_other_equipment(text, equipment):
+def names_other_equipment(text, equipment):
     named = set()
     if re.search(r"(?<![0-9])20(?![0-9])", text):
         named.add("20GP")

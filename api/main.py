@@ -23,6 +23,7 @@ from api.rates import router as rates_router
 from api.emails import router as emails_router
 from api.sourcing import router as sourcing_router
 from api.internal_sourcing import router as operator_router
+from api.operator_inland import router as inland_router
 from api.operator_offers import router as offers_router
 from api.operator_reminders import router as reminders_router
 from api.operator_road import router as road_router
@@ -45,6 +46,7 @@ app.include_router(operator_router)
 app.include_router(offers_router)
 app.include_router(reminders_router)
 app.include_router(road_router)
+app.include_router(inland_router)
 
 
 @app.middleware("http")

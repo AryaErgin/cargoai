@@ -10,7 +10,8 @@ FORBIDDEN_ROOTS = {"openai", "anthropic", "langchain", "langchain_openai", "lite
                    "ollama"}
 # LLM parsers live in app/; deterministic code must not reach them indirectly either.
 FORBIDDEN_MODULES = {"app.spot_parser", "app.tender_parser", "app.carrier_reply_parser", "app.carrier_reply_cli",
-                     "app.tariff_column_mapper", "app.image_transcriber", "app.document_model"}
+                     "app.tariff_column_mapper", "app.image_transcriber", "app.document_model",
+                     "app.haulage_column_mapper"}
 
 
 def imported_modules(path: Path) -> set[str]:

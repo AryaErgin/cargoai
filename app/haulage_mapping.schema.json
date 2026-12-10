@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["header_row", "place_col", "province_col", "district_col", "port_col", "currency_col", "weight_col",
+               "weight_unit", "equipment_columns"],
+  "properties": {
+    "header_row": {"type": "integer", "minimum": 1, "maximum": 10},
+    "place_col": {"type": ["string", "null"], "pattern": "^[A-Z]{1,2}$"},
+    "province_col": {"type": ["string", "null"], "pattern": "^[A-Z]{1,2}$"},
+    "district_col": {"type": ["string", "null"], "pattern": "^[A-Z]{1,2}$"},
+    "port_col": {"type": "string", "pattern": "^[A-Z]{1,2}$"},
+    "currency_col": {"type": ["string", "null"], "pattern": "^[A-Z]{1,2}$"},
+    "weight_col": {"type": ["string", "null"], "pattern": "^[A-Z]{1,2}$"},
+    "weight_unit": {"type": ["string", "null"], "enum": ["KG", "TON", null]},
+    "equipment_columns": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["equipment", "column", "currency"],
+        "properties": {
+          "equipment": {"type": "string", "enum": ["20GP", "40GP", "40HC"]},
+          "column": {"type": "string", "pattern": "^[A-Z]{1,2}$"},
+          "currency": {"type": ["string", "null"],
+                       "enum": ["TRY", "USD", "EUR", "GBP", "CHF", "CNY", "JPY", "AED", "SAR", "RUB", null]}
+        }
+      }
+    }
+  }
+}
