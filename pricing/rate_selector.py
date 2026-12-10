@@ -33,6 +33,8 @@ def select_rate(session, request):
         Rate.tenant_id == request.tenant_id, Rate.mode == request.mode,
         or_(Rate.origin_location_id == request.origin_location_id, Rate.origin_group_id.in_(origins)),
         or_(Rate.destination_location_id == request.destination_location_id, Rate.destination_group_id.in_(destinations)))
+    if request.pinned_rate_id is not None:
+        query = query.where(Rate.id == request.pinned_rate_id)
     eligible, rejected = [], []
     for rate, sheet in session.execute(query):
         reasons = []

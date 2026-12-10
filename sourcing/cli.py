@@ -22,7 +22,7 @@ from uuid import UUID
 
 from database.session import get_engine, session_scope
 from database.repositories import tenant_repository
-from sourcing import config, service
+from sourcing import config, review_cli, service
 from sourcing.exceptions import SourcingError
 
 SOURCING_STATUSES = ["NO_CARRIER_AVAILABLE", "RFQ_DRAFTED", "AWAITING_REPLIES", "RATE_RECEIVED", "CANCELLED"]
@@ -60,6 +60,7 @@ def _parser():
     defaults = commands.add_parser("defaults", help="show or set tenant defaults (default customer role for "
                                    "new sourcing requests; decides requested charges with the incoterm)")
     defaults.add_argument("--customer-role", choices=["BUYER", "SELLER", "UNKNOWN"], type=str.upper)
+    review_cli.add_commands(commands)
     return parser
 
 
@@ -116,16 +117,25 @@ def _run(session, tenant_id, args):
         if tenant is None:
             raise LookupError("Tenant not found")
         return tenant_repository.tenant_defaults(tenant)
-    raise SourcingError(f"Unknown command {args.command}")
+    return review_cli.run(session, tenant_id, args)
 
 
-def main(argv=None, *, engine=None, stdout=None, stderr=None):
+def main(argv=None, *, engine=None, stdout=None, stderr=None, extractor=None):
     stdout, stderr = stdout or sys.stdout, stderr or sys.stderr
     args = _parser().parse_args(argv)
     try:
+        if args.command == "extract" and extractor is None:
+            raise SourcingError("use python -m app.carrier_reply_cli extract")
         tenant_id = _tenant(args)
-        with session_scope(engine if engine is not None else get_engine()) as session:
-            result = _run(session, tenant_id, args)
+        engine = engine if engine is not None else get_engine()
+        if args.command == "extract":
+            from sqlalchemy.orm import sessionmaker
+            from sourcing.extraction import run_extraction
+            result = run_extraction(sessionmaker(engine), tenant_id, args.quote_id, extractor,
+                                    replace_reviewed=args.replace_reviewed)
+        else:
+            with session_scope(engine) as session:
+                result = _run(session, tenant_id, args)
     except SourcingError as error:
         print(f"error: {error.code}: {error}", file=stderr)
         return 2

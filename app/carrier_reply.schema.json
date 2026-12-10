@@ -1,0 +1,173 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "declined": {
+      "type": "boolean"
+    },
+    "decline_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "valid_from": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "valid_to": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "transit_days_min": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "transit_days_max": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "free_time_text": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lines": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "raw_label": {
+            "type": "string"
+          },
+          "charge_code": {
+            "type": "string",
+            "enum": [
+              "OCEAN_FREIGHT",
+              "BAF",
+              "GRI",
+              "ORIGIN_THC",
+              "DESTINATION_THC",
+              "DOCUMENTATION",
+              "DELIVERY_ORDER",
+              "ISPS",
+              "ENS",
+              "INLAND_HAULAGE",
+              "EXPORT_CUSTOMS_CLEARANCE",
+              "OTHER"
+            ]
+          },
+          "component": {
+            "type": "string",
+            "enum": [
+              "PICKUP",
+              "ORIGIN",
+              "FREIGHT",
+              "DESTINATION",
+              "UNKNOWN"
+            ]
+          },
+          "amount_text": {
+            "type": "string",
+            "pattern": "^[0-9][0-9 .,']{0,24}$"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z]{3}$"
+          },
+          "basis": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "PER_CONTAINER",
+              "PER_SHIPMENT",
+              "FLAT",
+              null
+            ]
+          },
+          "equipment_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "20GP",
+              "40GP",
+              "40HC",
+              "OTHER",
+              null
+            ]
+          },
+          "quoted_pol_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quoted_pod_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "all_in": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_label",
+          "charge_code",
+          "component",
+          "amount_text",
+          "currency",
+          "basis",
+          "equipment_code",
+          "quoted_pol_text",
+          "quoted_pod_text",
+          "all_in",
+          "evidence"
+        ]
+      }
+    }
+  },
+  "required": [
+    "declined",
+    "decline_reason",
+    "valid_from",
+    "valid_to",
+    "transit_days_min",
+    "transit_days_max",
+    "free_time_text",
+    "notes",
+    "lines"
+  ]
+}

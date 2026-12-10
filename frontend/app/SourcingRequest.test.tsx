@@ -381,6 +381,7 @@ describe("Pickup address", () => {
     fireEvent.change(pickupInput(), { target: { value: "  Street 1, Mersin  " } });
     await calculate();
     expect(bodyOf("/quote/spot")).not.toHaveProperty("pickup_address");
+    expect(bodyOf("/quote/spot").has_pickup_address).toBe(true);
     expect(bodyOf("/quote/spot")).not.toHaveProperty("pickup_location");
     fireEvent.click(screen.getByRole("button", { name: "Request carrier rates" }));
     await screen.findByText(/3 RFQ drafts prepared/);

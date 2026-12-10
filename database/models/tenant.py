@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, String, true
+from sqlalchemy import Boolean, CheckConstraint, String, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base, UUIDPrimaryKey, Timestamps
@@ -7,6 +7,9 @@ from database.models.enums import CUSTOMER_ROLE, TENANT_TYPE
 
 class Tenant(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "tenants"
+    quote_presentation: Mapped[str] = mapped_column(String(12), CheckConstraint(
+        "quote_presentation IN ('GROUPED', 'TOTAL_ONLY', 'ITEMIZED')", name="quote_presentation"),
+        default="GROUPED", server_default="GROUPED")
     name: Mapped[str] = mapped_column(String(255))
     slug: Mapped[str] = mapped_column(String(100), unique=True)
     default_currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")

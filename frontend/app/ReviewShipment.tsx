@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ApiError, pricingApi, type Lookups, type CustomerQuote, type Option } from "../lib/pricing";
+import { ApiError, pricingApi, scopeExclusions, type Lookups, type CustomerQuote, type Option } from "../lib/pricing";
 import {
   buildSourcingRequest, chargeScopeNotice, grossWeightError, pastCargoReadyWarning, toCustomerRole, type SourcingRequestBody,
 } from "../lib/sourcing";
@@ -43,6 +43,8 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [quote, setQuote] = useState<CustomerQuote | null>(null);
+  const [scopeAcknowledged, setScopeAcknowledged] = useState(false);
+  const exclusions = quote ? scopeExclusions(quote) : [];
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(true);
   // Set only when the last calculation failed with NO_RATE_FOUND; keyed by the pricing revision.
@@ -107,6 +109,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
   }
 
   async function runCalculation() {
+    setScopeAcknowledged(false);
     setQuote(null); setError(null); setSourcing(null);
     if (!shipment.origin_location_id || !shipment.destination_location_id || !shipment.equipment_type_id ||
         !shipment.effective_date || !/^[A-Z]{3}$/.test(shipment.requested_currency) || shipment.dangerous_goods === "" ||
@@ -121,6 +124,7 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
     const payload = {
       ...pricingFields, container_count: Number(shipment.container_count), dangerous_goods: shipment.dangerous_goods === "true",
       customer_id: shipment.customer_id || null, incoterm: shipment.incoterm || null,
+      customer_role: toCustomerRole(customerRole), has_pickup_address: Boolean(pickupAddress.trim()),
     };
     try {
       const result = await pricingApi<CustomerQuote>("/quote/spot", payload);
@@ -217,7 +221,13 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
       <p><strong>Sell total: {quote.sell_total} {quote.currency}</strong></p>
       <p>{quote.charge_presentation}</p>
       <p>Rate: {quote.rate_reference} ({quote.selected_rate_id}) · Valid {quote.valid_from || "open"} to {quote.valid_to || "open"}</p>
-      <QuotationDraft quote={quote} incoterm={shipment.incoterm} />
+      {exclusions.length > 0 && <section className="verification-notice" aria-label="Partial rate coverage">
+        <strong>This rate covers only part of the requested shipment.</strong>
+        <ul>{exclusions.map(label => <li key={label}>Excluded: {label}</li>)}</ul>
+        <label><input type="checkbox" checked={scopeAcknowledged} onChange={e => setScopeAcknowledged(e.target.checked)}/>
+          I acknowledge the exclusions for this quotation.</label>
+      </section>}
+      {(!exclusions.length || scopeAcknowledged) && <QuotationDraft quote={quote} incoterm={shipment.incoterm} />}
     </section>}
   </section>;
 }

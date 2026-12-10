@@ -1,13 +1,15 @@
 """Tenant-scoped commands for recording and assigning carrier replies."""
 from email.errors import MessageError
+from hashlib import sha256
 from uuid import UUID
 
 from app.email_intake import decode_email_envelope
 from database.repositories import carrier_reply_repository as repo
 from sourcing.events import record_event
 from sourcing.exceptions import InvalidSourcingRequest, InvalidTransition, SourcingNotFound
-from sourcing.inbound import normalize_pasted
-from sourcing.reply_matcher import match_reply, match_warnings
+from sourcing.documents import store_files
+from sourcing.inbound import normalize_chat, normalize_pasted
+from sourcing.reply_matcher import MatchResult, match_reply, match_warnings
 from sourcing.reply_revalidation import match_issues, revalidate_reassigned_quote
 from sourcing.reply_text import strip_quoted
 from sourcing.service import _locked_rfq, _now, command
@@ -41,7 +43,8 @@ def _link(session, tenant_id, message, rfq, document, *, method, quote=None):
         rfq.status = "REPLIED"
     if quote is None:
         return repo.create_carrier_quote(session, tenant_id, carrier_rfq_id=rfq.id, supplier_id=rfq.supplier_id,
-            source_document_id=document.id, reply_message_id=message.id, submission_channel="EMAIL",
+            source_document_id=document.id, reply_message_id=message.id,
+            submission_channel="MESSAGING" if message.channel in ("CHAT_TEXT", "IMAGE_UPLOAD") else "EMAIL",
             status="PENDING_EXTRACTION", validation_issues=match_issues(message.match_warnings))
     quote.carrier_rfq_id, quote.supplier_id = rfq.id, rfq.supplier_id
     return quote
@@ -53,7 +56,7 @@ def _restore_if_last(session, tenant_id, rfq):
         rfq.status = "SENT" if rfq.sent_at else "APPROVED"
 
 
-def _ingest(session, tenant_id, envelope, source, size, filename, channel, now):
+def _ingest(session, tenant_id, envelope, source, size, filename, channel, now, *, manual_rfq=None):
     checksum = envelope["checksum"]
     existing = repo.get_reply_message_by_checksum(session, tenant_id, checksum)
     if existing is None and envelope["message_id"]:
@@ -66,13 +69,20 @@ def _ingest(session, tenant_id, envelope, source, size, filename, channel, now):
         return _result(existing, quote, duplicate=True)
 
     received_at = envelope.get("date_header") or _now(now)
-    match = match_reply({**envelope, "received_at": received_at}, repo.ReplyLookups(session, tenant_id))
-    rfq = _locked_rfq(session, tenant_id, match.carrier_rfq_id) if match.carrier_rfq_id else None
-    reply_text, warnings = strip_quoted(envelope["body"])
+    lookups = repo.ReplyLookups(session, tenant_id)
+    if manual_rfq:
+        rfq = _locked_rfq(session, tenant_id, manual_rfq)
+        match = MatchResult("MATCHED", "MANUAL", rfq.id, {}, match_warnings(rfq, envelope["from_address"], received_at, lookups))
+    else:
+        match = match_reply({**envelope, "received_at": received_at}, lookups)
+        rfq = _locked_rfq(session, tenant_id, match.carrier_rfq_id) if match.carrier_rfq_id else None
+    reply_text, warnings = strip_quoted(envelope.get("reply_text", envelope["body"]))
     if envelope["attachments_ignored"]:
         warnings.append("PRICES_MAY_BE_IN_ATTACHMENT")
     document = repo.create_reply_document(session, tenant_id, checksum=checksum, received_at=received_at,
                                           original_filename=filename)
+    if source in ("CHAT_TEXT", "IMAGE_UPLOAD"):
+        document.source_type = "OTHER"
     message = repo.create_reply_message(session, tenant_id, source_document_id=document.id, channel=source,
         checksum=checksum, raw_size_bytes=size, attachments_ignored=envelope["attachments_ignored"],
         message_id=envelope["message_id"], in_reply_to=envelope["in_reply_to"],
@@ -81,6 +91,7 @@ def _ingest(session, tenant_id, envelope, source, size, filename, channel, now):
         reply_text=reply_text, received_at=received_at, match_status=match.match_status, match_method=match.match_method,
         carrier_rfq_id=match.carrier_rfq_id, supplier_id=rfq.supplier_id if rfq else None,
         match_evidence=match.match_evidence, match_warnings=[*match.match_warnings, *warnings])
+    store_files(session, tenant_id, message.id, envelope.get("files", []))
     record_event(session, tenant_id, "REPLY_MESSAGE", message.id, "INGESTED", channel)
     quote = None
     if rfq is not None:
@@ -97,7 +108,10 @@ def ingest_eml(session, tenant_id, raw, *, filename=None, channel="CLI", now=Non
     if filename is not None and (not isinstance(filename, str) or len(filename) > 255 or not filename.isprintable()):
         raise InvalidSourcingRequest("Invalid original filename")
     try:
-        envelope = decode_email_envelope(raw)
+        from sourcing.inbound_files import inspect_file, max_eml_bytes
+        envelope = decode_email_envelope(raw, max_bytes=max_eml_bytes(), include_attachments=True)
+        envelope["files"] = [(name, data, inspect_file(data)) for name, data in envelope.pop("attachments")]
+        envelope["attachments_ignored"] = sum(file.parse_status == "REJECTED" for _, _, file in envelope["files"])
         fields = [envelope[key] for key in ("subject", "body", "from_address", "from_display_name",
                                              "message_id", "in_reply_to")] + envelope["references"]
         if any("\0" in field for field in fields if field):
@@ -105,6 +119,27 @@ def ingest_eml(session, tenant_id, raw, *, filename=None, channel="CLI", now=Non
     except (ValueError, LookupError, MessageError, OverflowError, RecursionError):
         raise InvalidSourcingRequest("Invalid or oversized carrier email") from None
     return _ingest(session, tenant_id, envelope, "EML_UPLOAD", len(raw), filename, channel, now)
+
+
+@command
+def ingest_chat(session, tenant_id, text, *, carrier_rfq_id=None, channel="CLI", now=None):
+    try:
+        envelope = normalize_chat(text)
+    except ValueError:
+        raise InvalidSourcingRequest("Invalid chat transcript") from None
+    return _ingest(session, tenant_id, envelope, "CHAT_TEXT", len(text.encode()), None, channel, now, manual_rfq=carrier_rfq_id)
+
+
+@command
+def ingest_image(session, tenant_id, raw, *, carrier_rfq_id=None, channel="CLI", now=None):
+    from sourcing.inbound_files import inspect_file, FileRejected
+    image = inspect_file(raw)
+    if image.kind != "IMAGE" or image.parse_status == "REJECTED":
+        raise FileRejected(image.parse_error_code or "INVALID_IMAGE")
+    envelope = {"checksum": sha256(b"image-v1\0" + raw).hexdigest(), "body": "", "subject": None,
+                "from_address": None, "message_id": None, "in_reply_to": None, "references": [],
+                "attachments_ignored": 0, "files": [(None, raw, image)]}
+    return _ingest(session, tenant_id, envelope, "IMAGE_UPLOAD", len(raw), None, channel, now, manual_rfq=carrier_rfq_id)
 
 
 @command
@@ -155,7 +190,7 @@ def reassign_reply(session, tenant_id, message_id, carrier_rfq_id, *, channel="C
     _link(session, tenant_id, message, rfq, document, method="MANUAL", quote=quote)
     session.flush()
     _restore_if_last(session, tenant_id, old_rfq)
-    revalidate_reassigned_quote(session, tenant_id, quote, message, rfq)
+    revalidate_reassigned_quote(session, tenant_id, quote, message, rfq, now=_now(now))
     record_event(session, tenant_id, "REPLY_MESSAGE", message.id, "REASSIGNED", channel,
                  details={"previous_rfq_id": str(old_rfq.id), "rfq_id": str(rfq.id)})
     return _result(message, quote)

@@ -1,0 +1,9 @@
+{
+  "declined": true,
+  "valid_from": null,
+  "valid_to": null,
+  "transit_days_min": null,
+  "transit_days_max": null,
+  "lines": [],
+  "issues": []
+}

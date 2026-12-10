@@ -1,0 +1,25 @@
+{
+  "declined": false,
+  "decline_reason": null,
+  "valid_from": "2026-11-09",
+  "valid_to": "2026-12-09",
+  "transit_days_min": 24,
+  "transit_days_max": 28,
+  "free_time_text": null,
+  "notes": null,
+  "lines": [
+    {
+      "raw_label": "Origin THC",
+      "charge_code": "ORIGIN_THC",
+      "component": "ORIGIN",
+      "amount_text": "130",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "equipment_code": "40HC",
+      "quoted_pol_text": null,
+      "quoted_pod_text": null,
+      "all_in": false,
+      "evidence": "Origin THC USD 130 per 40HC."
+    }
+  ]
+}

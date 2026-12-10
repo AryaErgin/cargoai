@@ -10,7 +10,18 @@ export type CustomerQuote = {
   charges: { description: string; basis: string; quantity: string; sell_amount: string }[];
   selected_rate_id: string; rate_reference: string; valid_from: string | null; valid_to: string | null;
   demo_data: boolean; charge_presentation: string;
+  warnings?: {code: string; severity: string; missing_components: string[]}[];
 };
+
+const componentLabels: Record<string, string> = {
+  PICKUP: "pickup / pre-carriage", ORIGIN: "origin local charges",
+  FREIGHT: "ocean freight", DESTINATION: "destination local charges",
+};
+export function scopeExclusions(quote: CustomerQuote): string[] {
+  return [...new Set((quote.warnings ?? []).filter(w => w.code === "RATE_SCOPE_INCOMPLETE" && w.severity === "ACK")
+    .flatMap(w => w.missing_components).filter(code => Object.hasOwn(componentLabels, code))
+    .map(code => componentLabels[code]))];
+}
 
 /**
  * Error raised by API helpers. `status` is the HTTP status (0 when the API could not be reached),

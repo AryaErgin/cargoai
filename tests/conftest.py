@@ -2,7 +2,10 @@
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from importlib import import_module
 import socket
+from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
@@ -21,6 +24,23 @@ from database.seed import seed_demo
 from database.session import build_engine
 
 FIXED_NOW = datetime(2026, 11, 9, 12, 0, tzinfo=timezone.utc)
+
+
+def pytest_configure(config):
+    """Protect collection as well as test bodies. Legacy parsers create clients at import time."""
+    import openai
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("A real OpenAI client cannot be used in tests")
+
+    guard = pytest.MonkeyPatch()
+    config.add_cleanup(guard.undo)
+    guard.setenv("OPENAI_API_KEY", "offline-test-placeholder")
+    offline_client = SimpleNamespace(responses=SimpleNamespace(create=forbidden))
+    with patch.object(openai, "OpenAI", return_value=offline_client):
+        import_module("app.spot_parser")
+        import_module("app.tender_parser")
+    guard.setattr(openai.OpenAI, "__init__", forbidden)
 
 
 @pytest.fixture

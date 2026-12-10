@@ -86,6 +86,8 @@ class CarrierRFQ(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     body: Mapped[str] = mapped_column(Text)
     template_version: Mapped[str] = mapped_column(String(50))
     status: Mapped[str] = mapped_column(RFQ_STATUS, default="DRAFT", server_default="DRAFT")
+    followup_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_followup_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     send_channel: Mapped[str | None] = mapped_column(String(50))
     response_due_at: Mapped[datetime] = mapped_column(UTCDateTime())
     approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -157,7 +159,7 @@ class CarrierQuote(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
                                            name="fk_carrier_quote_rfq_provenance"),
                       UniqueConstraint("tenant_id", "reply_message_id", name="uq_carrier_quotes_reply_message"),
                       UniqueConstraint("tenant_id", "created_rate_sheet_id", name="uq_carrier_quotes_created_rate_sheet"),
-                      CheckConstraint("submission_channel <> 'EMAIL' OR reply_message_id IS NOT NULL",
+                      CheckConstraint("submission_channel NOT IN ('EMAIL', 'MESSAGING') OR reply_message_id IS NOT NULL",
                                       name="email_requires_message"),
                       CheckConstraint("valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to",
                                       name="validity_order"),

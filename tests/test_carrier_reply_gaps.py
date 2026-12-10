@@ -375,7 +375,7 @@ def test_failed_downgrade_guard_leaves_schema_and_audit_intact(sourcing_world, s
         with sourcing_engine.begin() as connection:
             command.downgrade(migration_config(connection), "0008_pickup_address")
     with sourcing_engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0009_replies"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0011_selection"
         assert connection.execute(text("SELECT count(*) FROM sourcing_events")).scalar() == 1
         assert "requested_components" in {c["name"] for c in inspect(connection).get_columns("carrier_rfqs")}
 

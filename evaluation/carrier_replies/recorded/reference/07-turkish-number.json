@@ -1,0 +1,25 @@
+{
+  "declined": false,
+  "decline_reason": null,
+  "valid_from": "2026-11-09",
+  "valid_to": "2026-12-09",
+  "transit_days_min": 24,
+  "transit_days_max": 28,
+  "free_time_text": null,
+  "notes": null,
+  "lines": [
+    {
+      "raw_label": "Ocean freight",
+      "charge_code": "OCEAN_FREIGHT",
+      "component": "FREIGHT",
+      "amount_text": "1.250,00",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "equipment_code": "40HC",
+      "quoted_pol_text": null,
+      "quoted_pod_text": null,
+      "all_in": false,
+      "evidence": "Deniz navlunu 40HC başına USD 1.250,00."
+    }
+  ]
+}

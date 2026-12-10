@@ -170,7 +170,7 @@ def test_unexpected_errors_are_generic_503(sourcing_world, client, monkeypatch):
 def test_internal_operator_access_is_closed_by_default(monkeypatch):
     from api.access import internal_operator_access
     monkeypatch.setenv("CARGOAI_LOCAL_DEMO", "1")
-    monkeypatch.setenv("CARGOAI_LOCAL_INTERNAL_OPERATOR", "1")  # phase 2 opt-in is not implemented yet
+    monkeypatch.delenv("CARGOAI_LOCAL_INTERNAL_OPERATOR", raising=False)
     with pytest.raises(HTTPException) as raised:
         internal_operator_access()
     assert raised.value.status_code == 403
@@ -179,7 +179,7 @@ def test_internal_operator_access_is_closed_by_default(monkeypatch):
 def test_sourcing_routes_are_customer_safe_get_post_only():
     import api.main as api
     paths = {path: sorted(methods) for path, methods in api.app.openapi()["paths"].items()
-             if path.startswith(("/sourcing", "/internal"))}
+             if path.startswith("/sourcing/")}
     assert paths == {"/sourcing/requests": ["post"], "/sourcing/requests/{quote_request_id}": ["get"]}
 
 

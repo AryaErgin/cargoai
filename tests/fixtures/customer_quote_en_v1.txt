@@ -1,0 +1,17 @@
+Freight quotation | Mersin → Shanghai
+
+Dear customer,
+
+Mersin → Shanghai
+40HC × 2
+Total: 2090.00 USD
+Ocean freight: 1980.00 USD
+Origin local charges: 110.00 USD
+Included: ocean freight, origin local charges
+Excluded: destination local charges
+Valid until: 2026-11-30
+Transit: 18–21 days
+Free time: 7 days
+
+Kind regards,
+Example Forwarder

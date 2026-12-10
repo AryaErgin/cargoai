@@ -1,0 +1,44 @@
+"""Extract PDF text in page order and locate evidence using text-layer coordinates."""
+from io import BytesIO
+import re
+
+import pdfplumber
+
+from sourcing.inbound_files import FileRejected
+
+
+def read_pdf(content, extract):
+    pages, blocks, sources, issues = [], [], [], []
+    with pdfplumber.open(BytesIO(content)) as pdf:
+        if len(pdf.pages) > 100:
+            raise FileRejected("PDF_PAGE_LIMIT")
+        for page in pdf.pages:
+            try:
+                text = page.extract_text() or ""
+                if len(text) > 20_000:
+                    raise FileRejected("PDF_TEXT_LIMIT")
+                pages.append(text)
+                if len("".join(text.split())) < 20:
+                    issues.append({"code": "PDF_SCANNED_USE_SCREENSHOT", "severity": "ACK",
+                                   "line_id": None, "params": {"page": page.page_number}})
+                    continue
+                block = extract(text)
+                blocks.append(block)
+                for line in block.lines:
+                    evidence = line.evidence.split()
+                    pattern = r"\s+".join(re.escape(word) for word in evidence)
+                    hits = page.search(pattern, case=True, return_chars=False) if pattern else []
+                    source = {"source_kind": "PDF_TEXT", "page_no": page.page_number, "locator": "NOT_FOUND"}
+                    found = re.search(pattern, text) if pattern else None
+                    if found and len(hits) == 1:
+                        hit = hits[0]
+                        source.update(locator="EXACT", char_start=found.start(), char_end=found.end(),
+                                      bbox=[hit["x0"], hit["top"], hit["x1"], hit["bottom"]])
+                    sources.append(source)
+            finally:
+                page.close()
+    if not pages:
+        raise FileRejected("EMPTY_DOCUMENT")
+    return {"page_count": len(pages), "parsed_text": "\f".join(pages), "blocks": blocks,
+            "sources": sources, "issues": issues,
+            "parse_status": "PARSED" if blocks else "NO_TEXT_LAYER"}

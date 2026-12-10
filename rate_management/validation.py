@@ -41,9 +41,9 @@ def equipment(session, equipment_id):
     return row
 
 
-def sheet(session, tenant_id, values):
+def sheet(session, tenant_id, values, *, allowed_sources=("MANUAL",)):
     validity(values.get("valid_from"), values.get("valid_to"))
-    if values["mode"] != "OCEAN_FCL" or values["source_type"] != "MANUAL":
+    if values["mode"] != "OCEAN_FCL" or values["source_type"] not in allowed_sources:
         raise RateManagementError("V1 supports only manual OCEAN_FCL rate sheets")
     if values.get("commercial_type") not in {"SPOT", "CONTRACT"}:
         raise RateManagementError("Supplier commercial type must be SPOT or CONTRACT")
@@ -54,12 +54,12 @@ def sheet(session, tenant_id, values):
     values["currency"] = currency(values.get("currency"), nullable=True)
 
 
-def rate(session, tenant_id, values, parent):
+def rate(session, tenant_id, values, parent, *, allowed_sources=("MANUAL",)):
     if values["mode"] != "OCEAN_FCL" or parent.mode != "OCEAN_FCL":
         raise RateManagementError("V1 supports only OCEAN_FCL rates")
     if values.get("priority") is None:
         raise RateManagementError("Priority cannot be null")
-    if parent.source_type != "MANUAL":
+    if parent.source_type not in allowed_sources:
         raise RateManagementError("Manual management requires a MANUAL rate sheet")
     if values.get("commercial_type") not in {"SPOT", "CONTRACT"} or values["commercial_type"] != parent.commercial_type:
         raise RateManagementError("Supplier rate commercial type must match its sheet; CUSTOMER_FIXED is not a buy rate")

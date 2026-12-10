@@ -22,6 +22,9 @@ from app.tender_parser import parse_freight_tender
 from api.rates import router as rates_router
 from api.emails import router as emails_router
 from api.sourcing import router as sourcing_router
+from api.internal_sourcing import router as operator_router
+from api.operator_offers import router as offers_router
+from api.operator_reminders import router as reminders_router
 
 
 MAX_INPUT_LENGTH = 20_000
@@ -32,6 +35,19 @@ app.include_router(rates_router)
 app.include_router(lookups_router)
 app.include_router(emails_router)
 app.include_router(sourcing_router)
+app.include_router(operator_router)
+app.include_router(offers_router)
+app.include_router(reminders_router)
+
+
+@app.middleware("http")
+async def operator_cache_control(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/internal/sourcing/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 frontend_origin = os.environ.get(
     "CARGOAI_FRONTEND_ORIGIN", "http://localhost:3000"
 )
@@ -91,8 +107,7 @@ def quote_spot(request: SpotQuoteRequest, tenant_id: UUID = Depends(local_demo_t
     except HTTPException:
         raise
     except PricingError as error:
-        raise HTTPException(status_code=error.http_status, detail={"status": error.code, "error": str(error),
-                                                                 "metadata": error.metadata}) from None
+        raise HTTPException(status_code=error.http_status, detail={"status": error.code, "error": str(error)}) from None
     except ValidationError:
         raise HTTPException(status_code=422, detail="Invalid structured pricing request") from None
     except Exception:

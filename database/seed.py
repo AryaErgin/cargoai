@@ -164,6 +164,13 @@ def seed_demo_sourcing(session, tenant_id):
             create_supplier_contact(session, tenant_id, supplier_id=supplier.id, email=email,
                                     name="Synthetic pricing desk")
             created["contacts"] += 1
+        # An alternate desk on a second synthetic domain may reply without receiving extra RFQs.
+        if name == "Example Blue Line":
+            alternate = "operations@blue.example.com"
+            if find_supplier_contact(session, tenant_id, supplier.id, alternate) is None:
+                create_supplier_contact(session, tenant_id, supplier_id=supplier.id, email=alternate,
+                                        name="Synthetic operations desk", is_rfq_recipient=False)
+                created["contacts"] += 1
         for spec in capabilities:
             origin = _capability_target(session, tenant_id, "origin", spec["origin"])
             destination = _capability_target(session, tenant_id, "destination", spec["destination"])

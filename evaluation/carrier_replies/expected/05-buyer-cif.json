@@ -1,0 +1,21 @@
+{
+  "declined": false,
+  "valid_from": "2026-11-09",
+  "valid_to": "2026-12-09",
+  "transit_days_min": 24,
+  "transit_days_max": 28,
+  "lines": [
+    {
+      "charge_code": "DESTINATION_THC",
+      "component": "DESTINATION",
+      "equipment": "40HC",
+      "amount": "140",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "all_in": false
+    }
+  ],
+  "issues": [
+    "SCOPE_WITHOUT_FREIGHT"
+  ]
+}

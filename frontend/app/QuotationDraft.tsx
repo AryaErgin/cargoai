@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { CustomerQuote } from "../lib/pricing";
+import { scopeExclusions, type CustomerQuote } from "../lib/pricing";
 
 export default function QuotationDraft({ quote, incoterm }: { quote: CustomerQuote; incoterm: string }) {
   const [subject, setSubject] = useState(`Freight quotation: ${quote.shipment.origin} to ${quote.shipment.destination}`);
@@ -14,6 +14,7 @@ export default function QuotationDraft({ quote, incoterm }: { quote: CustomerQuo
     ...(incoterm ? [`Incoterm: ${incoterm}`] : []), "",
     ...quote.charges.map(charge => `${charge.description.replaceAll("_", " ")}: ${charge.sell_amount} ${quote.currency}`),
     `Total: ${quote.sell_total} ${quote.currency}`, "",
+    ...scopeExclusions(quote).map(label => "Excluded: " + label),
     "Please confirm availability, quotation validity, service scope and terms before sending.", "",
     "Kind regards,",
   ].join("\n"));

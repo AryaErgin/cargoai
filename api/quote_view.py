@@ -28,7 +28,8 @@ def customer_quote(session, result):
                          "effective_date": result.effective_date.isoformat()},
             "currency": result.currency, "sell_total": str(result.sell_total), "charges": charges,
             "charge_presentation": "Final sell total allocated proportionally across included charges",
-            "selected_rate_id": str(rate.id), "rate_reference": rate.source_reference or str(rate.id),
+            "selected_rate_id": str(rate.id), "rate_reference": str(rate.id) if rate.charge_components is not None else rate.source_reference or str(rate.id),
             "valid_from": max(starts).isoformat() if starts else None,
             "valid_to": min(ends).isoformat() if ends else None,
+            **({"warnings": result.warnings} if result.warnings else {}),
             "demo_data": True}

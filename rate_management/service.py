@@ -6,10 +6,10 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.exc import IntegrityError
 from database.base import utcnow
 from database.models import (Rate, RateSheet, RateCharge, RateEvent, Supplier, Location,
-    LocationGroup, LocationGroupMember, EquipmentType, ChargeType)
+    LocationGroup, LocationGroupMember, EquipmentType, ChargeType, SourceDocument)
 from database.repositories.rate_repository import snapshot_values
 from pricing.rate_selector import _rank
-from rate_management.models import SheetCreate, RateCreate, ChargeCreate, RateVersion, RatePatch
+from rate_management.models import SheetCreate, RateCreate, ChargeCreate, RateVersion, RatePatch, SourcedRate, SourcedSheet
 from rate_management.exceptions import RateManagementError, Conflict
 from rate_management import validation as v
 from rate_management.versioning import METADATA_FIELDS, json_value, diff, audit, controlled_edit
@@ -127,8 +127,12 @@ def _ensure_priceable(session, tenant_id, rate):
 @command
 def create_rate_sheet(session, tenant_id, request):
     request = _input(SheetCreate, request, tenant_id)
+    return _write_sheet(session, tenant_id, request)
+
+
+def _write_sheet(session, tenant_id, request, *, allowed_sources=("MANUAL",)):
     values = request.model_dump(exclude={"tenant_id"})
-    v.sheet(session, tenant_id, values)
+    v.sheet(session, tenant_id, values, allowed_sources=allowed_sources)
     row = RateSheet(tenant_id=tenant_id, status="ACTIVE", **values)
     session.add(row)
     session.flush()
@@ -139,16 +143,24 @@ def create_rate_sheet(session, tenant_id, request):
 @command
 def create_rate(session, tenant_id, request):
     request = _input(RateCreate, request, tenant_id)
+    row, _, warnings = _write_rate(session, tenant_id, request)
+    return {"rate": get_rate_details(session, tenant_id, row.id), "warnings": warnings}
+
+
+def _write_rate(session, tenant_id, request, *, allowed_sources=("MANUAL",), source_document_id=None):
     values = request.model_dump(exclude={"tenant_id", "charges"})
     parent = v.owned(session, RateSheet, tenant_id, request.rate_sheet_id)
     if "supplier_id" not in request.model_fields_set:
         values["supplier_id"] = parent.supplier_id
-    v.rate(session, tenant_id, values, parent)
-    row = Rate(tenant_id=tenant_id, created_at=utcnow(), **values)
+    if "charge_components" in values:
+        values["charge_components"] = sorted(set(values["charge_components"]))
+    v.rate(session, tenant_id, values, parent, allowed_sources=allowed_sources)
+    row = Rate(tenant_id=tenant_id, source_document_id=source_document_id, created_at=utcnow(), **values)
     session.add(row)
     session.flush()
-    for item in request.charges:
-        session.add(RateCharge(tenant_id=tenant_id, rate_id=row.id, **v.charge(session, tenant_id, item, row)))
+    charges = [RateCharge(tenant_id=tenant_id, rate_id=row.id, **v.charge(session, tenant_id, item, row))
+               for item in request.charges]
+    session.add_all(charges)
     session.flush()
     fingerprints = _fingerprint(session, tenant_id, row.id)
     if len(fingerprints) != len(set(fingerprints)):
@@ -156,7 +168,29 @@ def create_rate(session, tenant_id, request):
     _ensure_priceable(session, tenant_id, row)
     warnings = _check_conflicts(session, tenant_id, row)
     audit(session, tenant_id, "CREATE_RATE", None, row.id, diff({}, snapshot_values(row)))
-    return {"rate": get_rate_details(session, tenant_id, row.id), "warnings": warnings}
+    return row, charges, warnings
+
+
+@command
+def create_sourced_rate_sheet(session, tenant_id, sheet, rates_with_charges, source_document_id):
+    """Internal approval boundary. The caller owns the enclosing transaction."""
+    sources = ("EMAIL", "API", "OTHER")
+    if source_document_id is not None:
+        v.owned(session, SourceDocument, tenant_id, source_document_id)
+    if not rates_with_charges:
+        raise RateManagementError("At least one sourced rate is required")
+    sheet = _input(SourcedSheet, {"tenant_id": tenant_id, **sheet}, tenant_id)
+    sheet_id = UUID(_write_sheet(session, tenant_id, sheet, allowed_sources=sources)["id"])
+    rates, warnings = [], []
+    for values in rates_with_charges:
+        rate = _input(SourcedRate, {"tenant_id": tenant_id, **values, "rate_sheet_id": sheet_id}, tenant_id)
+        if rate.transit_days_min is not None and rate.transit_days_max is not None and rate.transit_days_min > rate.transit_days_max:
+            raise RateManagementError("Transit bounds are reversed")
+        row, charges, overlap = _write_rate(session, tenant_id, rate, allowed_sources=sources,
+                                            source_document_id=source_document_id)
+        rates.append({"id": row.id, "charge_ids": [charge.id for charge in charges]})
+        warnings.extend(overlap)
+    return {"rate_sheet_id": sheet_id, "rates": rates, "warnings": warnings}
 
 
 @command

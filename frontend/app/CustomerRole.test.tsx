@@ -68,12 +68,12 @@ describe("Customer role", () => {
     expect([...roleSelect().options].map(option => option.value)).toEqual(["UNKNOWN", "BUYER", "SELLER"]);
   });
 
-  it("sends the chosen role to sourcing only, never to pricing", async () => {
+  it("uses the chosen role consistently for pricing and sourcing", async () => {
     lookups.default_customer_role = "BUYER";
     await extractOnly();
     fireEvent.change(roleSelect(), { target: { value: "SELLER" } });
     await calculate();
-    expect(bodyOf("/quote/spot")).not.toHaveProperty("customer_role");
+    expect(bodyOf("/quote/spot")).toMatchObject({customer_role: "SELLER", has_pickup_address: false});
     fireEvent.click(requestButton());
     await screen.findByText(/2 RFQ drafts prepared/);
     expect(bodyOf("/sourcing/requests")).toMatchObject({ customer_role: "SELLER", incoterm: "FOB" });

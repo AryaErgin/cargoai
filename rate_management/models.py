@@ -29,6 +29,13 @@ class SheetCreate(TenantRequest):
     notes: str | None = None
 
 
+class SourcedSheet(SheetCreate):
+    source_type: Literal["EMAIL", "API", "OTHER"]
+    commercial_type: Literal["SPOT"] = "SPOT"
+    valid_from: date
+    valid_to: date
+
+
 class ChargeCreate(StrictModel):
     charge_type: str = Field(min_length=1, max_length=100)
     amount: Decimal = Field(ge=0, max_digits=18, decimal_places=6)
@@ -78,6 +85,14 @@ class RateCreate(TenantRequest):
     status: Status = "DRAFT"
     source_reference: str | None = Field(default=None, max_length=500)
     charges: list[ChargeCreate] = Field(default_factory=list)
+
+
+class SourcedRate(RateCreate):
+    commercial_type: Literal["SPOT"] = "SPOT"
+    status: Literal["ACTIVE"] = "ACTIVE"
+    transit_days_min: int | None = Field(default=None, ge=0)
+    transit_days_max: int | None = Field(default=None, ge=0)
+    charge_components: list[Literal["FREIGHT", "ORIGIN", "DESTINATION", "PICKUP"]]
 
 
 class RateChanges(StrictModel):

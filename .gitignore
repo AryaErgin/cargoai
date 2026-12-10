@@ -9,4 +9,5 @@ cargoai.db
 *.db-wal
 .pytest_cache/
 backend.log
+evaluation/carrier_replies/candidates/
 *.log

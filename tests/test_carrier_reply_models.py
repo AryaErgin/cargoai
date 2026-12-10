@@ -88,7 +88,9 @@ def test_migration_0009_revision_chain():
     from alembic.script import ScriptDirectory
     script = ScriptDirectory.from_config(Config("alembic.ini"))
     assert script.get_revision("0009_replies").down_revision == "0008_pickup_address"
-    assert script.get_heads() == ["0009_replies"]
+    assert script.get_revision("0010_documents").down_revision == "0009_replies"
+    assert script.get_revision("0011_selection").down_revision == "0010_documents"
+    assert script.get_heads() == ["0011_selection"]
 
 
 def test_migration_0009_round_trip_keeps_rfqs(sourcing_world, sourcing_engine):

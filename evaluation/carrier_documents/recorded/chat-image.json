@@ -1,0 +1,40 @@
+{
+  "extraction": {
+    "declined": false,
+    "decline_reason": null,
+    "valid_from": null,
+    "valid_to": null,
+    "transit_days_min": null,
+    "transit_days_max": null,
+    "free_time_text": null,
+    "notes": null,
+    "lines": [
+      {
+        "raw_label": "Ocean freight",
+        "charge_code": "OCEAN_FREIGHT",
+        "component": "FREIGHT",
+        "amount_text": "1140",
+        "currency": "USD",
+        "basis": "PER_CONTAINER",
+        "equipment_code": "40HC",
+        "quoted_pol_text": null,
+        "quoted_pod_text": null,
+        "all_in": false,
+        "evidence": "Ocean freight USD 1140 per 40HC."
+      }
+    ]
+  },
+  "transcript": {
+    "lines": [
+      {
+        "text": "Ocean freight USD 1140 per 40HC.",
+        "bbox": [
+          0.02,
+          0.35,
+          0.44,
+          0.52
+        ]
+      }
+    ]
+  }
+}

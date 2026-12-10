@@ -231,6 +231,17 @@ def next_line_no(session, tenant_id, carrier_quote_id):
 
 # --- Sourcing events (append-only) -----------------------------------------------------------------
 
+def open_extraction_attempt(session, tenant_id, quote_id, attempt_no):
+    """An attempt can be completed once, against the RFQ captured by its start event."""
+    query = scoped_statement(SourcingEvent, tenant_id).where(
+        SourcingEvent.entity_type == "CARRIER_QUOTE", SourcingEvent.entity_id == quote_id,
+        SourcingEvent.action.in_(("EXTRACTION_STARTED", "EXTRACTED", "EXTRACTION_FAILED")),
+        SourcingEvent.details["attempt_no"].as_integer() == attempt_no)
+    events = list(session.scalars(query))
+    if len(events) == 1 and events[0].action == "EXTRACTION_STARTED":
+        return events[0].details
+    return None
+
 def create_sourcing_event(session, tenant_id, **values):
     return create_owned(session, SourcingEvent, tenant_id, values)
 

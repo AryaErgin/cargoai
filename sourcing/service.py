@@ -98,7 +98,8 @@ def _pricing_request(tenant_id, row):
         origin_location_id=row.origin_location_id, destination_location_id=row.destination_location_id,
         equipment_type_id=row.equipment_type_id, container_count=row.container_count,
         effective_date=row.effective_date, requested_currency=row.requested_currency,
-        dangerous_goods=row.dangerous_goods, incoterm=row.incoterm)
+        dangerous_goods=row.dangerous_goods, incoterm=row.incoterm, customer_role=row.customer_role,
+        has_pickup_address=bool(row.pickup_address))
 
 
 def _require_sourcing_gap(session, tenant_id, request):

@@ -1,0 +1,21 @@
+{
+  "declined": false,
+  "valid_from": null,
+  "valid_to": null,
+  "transit_days_min": 24,
+  "transit_days_max": 28,
+  "lines": [
+    {
+      "charge_code": "OCEAN_FREIGHT",
+      "component": "FREIGHT",
+      "equipment": "40HC",
+      "amount": "1215",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "all_in": false
+    }
+  ],
+  "issues": [
+    "VALIDITY_REQUIRED"
+  ]
+}

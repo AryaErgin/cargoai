@@ -22,6 +22,8 @@ class StructuredSpotRFQ(BaseModel):
     cargo_ready_date: date | None = None
     required_arrival_date: date | None = None
     incoterm: str | None = None
+    customer_role: Literal["BUYER", "SELLER", "UNKNOWN"] | None = None
+    has_pickup_address: bool = Field(default=False, strict=True)
     dangerous_goods: bool | None = Field(default=None, strict=True)
     hs_code: str | None = None
     service_scope: str | None = None
@@ -29,6 +31,8 @@ class StructuredSpotRFQ(BaseModel):
 
 
 class SpotQuoteRequest(BaseModel):
+    # Shared shipment serializers can send a null internal selection. Only the operator workflow can pin a rate.
+    pinned_rate_id: None = Field(default=None, exclude=True)
     model_config = ConfigDict(extra="forbid")
     tenant_id: UUID | None = None
     customer_id: UUID | None = None
@@ -40,6 +44,8 @@ class SpotQuoteRequest(BaseModel):
     container_count: int | None = Field(default=None, gt=0, strict=True)
     dangerous_goods: bool | None = Field(default=None, strict=True)
     incoterm: str | None = None
+    customer_role: Literal["BUYER", "SELLER", "UNKNOWN"] | None = None
+    has_pickup_address: bool = Field(default=False, strict=True)
     effective_date: date
     requested_currency: str
     persist: bool = Field(default=False, strict=True)
@@ -48,7 +54,7 @@ class SpotQuoteRequest(BaseModel):
     def validate_shipment(self):
         ids = (self.origin_location_id, self.destination_location_id, self.equipment_type_id, self.container_count)
         if self.rfq is not None:
-            if any(value is not None for value in ids) or self.dangerous_goods is not None or self.incoterm is not None:
+            if any(value is not None for value in ids) or self.dangerous_goods is not None or self.incoterm is not None or self.customer_role is not None or self.has_pickup_address:
                 raise ValueError("Supply either rfq or reviewed shipment fields, not both")
         elif any(value is None for value in ids):
             raise ValueError("Origin, destination, equipment and positive whole-number quantity are required")
@@ -64,7 +70,8 @@ class SpotQuoteRequest(BaseModel):
                 origin_location_id=self.origin_location_id, destination_location_id=self.destination_location_id,
                 equipment_type_id=self.equipment_type_id, container_count=self.container_count,
                 effective_date=self.effective_date, requested_currency=self.requested_currency,
-                dangerous_goods=self.dangerous_goods, incoterm=self.incoterm)
+                dangerous_goods=self.dangerous_goods, incoterm=self.incoterm,
+                customer_role=self.customer_role, has_pickup_address=self.has_pickup_address)
         if self.rfq.unsupported_equipment:
             raise InvalidPricingRequest("RFQ identifies unsupported equipment")
         origin = resolve_location(session, tenant_id, self.rfq.origin)
@@ -73,4 +80,5 @@ class SpotQuoteRequest(BaseModel):
         return PricingRequest(tenant_id=tenant_id, customer_id=self.customer_id, mode=self.mode,
             origin_location_id=origin.id, destination_location_id=destination.id, equipment_type_id=equipment.id,
             container_count=self.rfq.container_count, effective_date=self.effective_date,
-            requested_currency=self.requested_currency, dangerous_goods=self.rfq.dangerous_goods, incoterm=self.rfq.incoterm)
+            requested_currency=self.requested_currency, dangerous_goods=self.rfq.dangerous_goods, incoterm=self.rfq.incoterm,
+            customer_role=self.rfq.customer_role, has_pickup_address=self.rfq.has_pickup_address)

@@ -25,13 +25,13 @@ def sourcing_counts(session):
 def test_seed_is_idempotent_and_synthetic(sourcing_world):
     world = sourcing_world
     before = sourcing_counts(world.session)
-    assert before == (3, 3, 4)
+    assert before == (3, 4, 4)
     assert seed_demo(world.session)["sourcing"] == {"carriers": 0, "contacts": 0, "capabilities": 0}
     assert seed_demo_sourcing(world.session, world.tenant_id) == {"carriers": 0, "contacts": 0, "capabilities": 0}
     world.session.commit()
     assert sourcing_counts(world.session) == before
     emails = list(world.session.scalars(select(SupplierContact.email)))
-    assert emails and all(email.endswith("@example.com") for email in emails)
+    assert {email.rsplit("@", 1)[1] for email in emails} == {"example.com", "blue.example.com"}
     countries = {(row.origin_country_code, row.destination_country_code)
                  for row in world.session.scalars(select(SupplierLaneCapability))}
     assert {("CN", "TR"), ("TR", "CN")} <= countries

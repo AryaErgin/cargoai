@@ -27,6 +27,25 @@ def response_hours():
     return _bounded_int("CARGOAI_RFQ_RESPONSE_HOURS", DEFAULT_RESPONSE_HOURS, 1, 720)
 
 
+def reminder_expiry_days():
+    return _bounded_int("CARGOAI_REMINDER_EXPIRY_DAYS", 7, 1, 60)
+
+
+def carrier_reply_model():
+    value = os.getenv("CARGOAI_CARRIER_REPLY_MODEL", "gpt-6-luna").strip()
+    if not value or len(value) > 100:
+        raise SourcingConfigurationError("CARGOAI_CARRIER_REPLY_MODEL must be a nonempty model ID of at most 100 characters")
+    return value
+
+
+def carrier_reply_timeout():
+    return _bounded_int("CARGOAI_CARRIER_REPLY_TIMEOUT_SECONDS", 30, 5, 120)
+
+
+def max_extractions():
+    return _bounded_int("CARGOAI_CARRIER_REPLY_MAX_EXTRACTIONS", 3, 1, 10)
+
+
 def message_domain():
     domain = os.environ.get("CARGOAI_RFQ_MESSAGE_DOMAIN", "").strip().lower() or DEFAULT_MESSAGE_DOMAIN
     if not _DOMAIN.match(domain):

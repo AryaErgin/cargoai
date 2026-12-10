@@ -43,6 +43,17 @@ async function extract() {
 }
 
 describe("RFQ review and pricing", () => {
+  it("requires acknowledgment before drafting a partially covered rate and lists exclusions in the message", async () => {
+    quoteHandler = async () => response({...quote, warnings: [{code:"RATE_SCOPE_INCOMPLETE",severity:"ACK",missing_components:["DESTINATION"]}]});
+    await extract();
+    fireEvent.click(screen.getByRole("button", {name:"Calculate quote"}));
+    await screen.findByText("Excluded: destination local charges");
+    expect(screen.queryByRole("region", {name:"Quotation email draft"})).toBeNull();
+    fireEvent.click(screen.getByLabelText(/I acknowledge the exclusions/));
+    expect((screen.getByLabelText("Email body") as HTMLTextAreaElement).value).toContain("Excluded: destination local charges");
+    fireEvent.click(screen.getByLabelText(/I acknowledge the exclusions/));
+    expect(screen.queryByRole("button", {name:"Copy quotation draft"})).toBeNull();
+  });
   it("prefills exact aliases, prices without extraction, and invalidates a quote on edit", async () => {
     await extract();
     expect((screen.getByLabelText("Equipment") as HTMLSelectElement).value).toBe("equip");

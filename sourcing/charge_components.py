@@ -6,9 +6,26 @@ e-mail the carrier actually saw (plan 18.4.1); validation then reports INFO `REQ
 """
 import re
 
-from sourcing.rfq_template import C_TERMS, DESTINATION, FREIGHT, ORIGIN, PICKUP, charge_scope, incoterm_code
+from pricing.charge_scope import C_TERMS, DESTINATION, FREIGHT, ORIGIN, PICKUP, charge_scope, incoterm_code
 
 COMPONENTS = (PICKUP, ORIGIN, FREIGHT, DESTINATION)
+CHARGE_COMPONENTS = {
+    "OCEAN_FREIGHT": (FREIGHT,), "BAF": (FREIGHT,), "GRI": (FREIGHT,),
+    "ORIGIN_THC": (ORIGIN,), "EXPORT_CUSTOMS_CLEARANCE": (ORIGIN,),
+    "DESTINATION_THC": (DESTINATION,), "DELIVERY_ORDER": (DESTINATION,),
+    "INLAND_HAULAGE": (PICKUP,), "DOCUMENTATION": (ORIGIN, DESTINATION),
+    "ISPS": (ORIGIN, DESTINATION), "ENS": (FREIGHT, ORIGIN),
+}
+
+
+def resolve_component(charge_code, component):
+    choices = CHARGE_COMPONENTS.get(charge_code, ())
+    if len(choices) == 1:
+        return choices[0], "COMPONENT_CORRECTED" if component != choices[0] else None
+    if component in choices:
+        return component, None
+    return None, "COMPONENT_UNRESOLVED"
+
 # Exact match only: trailing newlines, leading zeros or other prefixes fail closed.
 _TEMPLATE_VERSION = re.compile(r"rfq_ocean_fcl_en_v([1-9][0-9]*)")
 

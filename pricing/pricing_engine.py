@@ -9,6 +9,7 @@ from pricing.charge_calculator import calculate_charges
 from pricing.exceptions import (PricingError, InvalidPricingRequest, NoRateFound, MissingFX,
                                 AmbiguousRate, AmbiguousPricingRule)
 from pricing.fx_service import FXService
+from pricing.charge_scope import charge_scope
 from pricing.models import PricingRequest, QuoteResult
 from pricing.money import ZERO, HUNDRED, PRECISION, money
 from pricing.rate_selector import select_rate
@@ -132,6 +133,12 @@ def price_quote(session: Session, request: PricingRequest, *, persist: bool = Fa
             result.margin_percent = money(margin / sell * HUNDRED) if sell else None
             result.applied_pricing_rules = applied
             result.fx_conversions = fx.metadata()
+            if rate.charge_components is not None:
+                scope = charge_scope(request.incoterm, request.customer_role, has_pickup_address=request.has_pickup_address)
+                missing = sorted(set(scope.components) - set(rate.charge_components))
+                if missing:
+                    result.warnings.append({"code": "RATE_SCOPE_INCOMPLETE", "severity": "ACK",
+                                            "missing_components": missing})
             result.status = "PRICED"
     except (NoRateFound, MissingFX, AmbiguousRate, AmbiguousPricingRule) as error:
         result.status = error.code

@@ -1,0 +1,64 @@
+{
+  "declined": false,
+  "decline_reason": null,
+  "valid_from": "2026-11-09",
+  "valid_to": "2026-12-09",
+  "transit_days_min": 24,
+  "transit_days_max": 28,
+  "free_time_text": null,
+  "notes": null,
+  "lines": [
+    {
+      "raw_label": "Ocean freight",
+      "charge_code": "OCEAN_FREIGHT",
+      "component": "FREIGHT",
+      "amount_text": "982",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "equipment_code": "40HC",
+      "quoted_pol_text": null,
+      "quoted_pod_text": null,
+      "all_in": false,
+      "evidence": "Ocean freight USD 982 per 40HC."
+    },
+    {
+      "raw_label": "Pickup Shanghai",
+      "charge_code": "INLAND_HAULAGE",
+      "component": "PICKUP",
+      "amount_text": "240",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "equipment_code": "40HC",
+      "quoted_pol_text": null,
+      "quoted_pod_text": null,
+      "all_in": false,
+      "evidence": "Pickup Shanghai USD 240 per 40HC."
+    },
+    {
+      "raw_label": "Export clearance",
+      "charge_code": "EXPORT_CUSTOMS_CLEARANCE",
+      "component": "ORIGIN",
+      "amount_text": "95",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "equipment_code": "40HC",
+      "quoted_pol_text": null,
+      "quoted_pod_text": null,
+      "all_in": false,
+      "evidence": "Export clearance USD 95 per 40HC."
+    },
+    {
+      "raw_label": "Destination THC",
+      "charge_code": "DESTINATION_THC",
+      "component": "DESTINATION",
+      "amount_text": "80",
+      "currency": "USD",
+      "basis": "PER_CONTAINER",
+      "equipment_code": "40HC",
+      "quoted_pol_text": null,
+      "quoted_pod_text": null,
+      "all_in": false,
+      "evidence": "Destination THC USD 80 per 40HC."
+    }
+  ]
+}

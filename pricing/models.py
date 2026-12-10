@@ -10,6 +10,7 @@ class PricingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     tenant_id: UUID
     customer_id: UUID | None = None
+    pinned_rate_id: UUID | None = None
     mode: Literal["OCEAN_FCL"] = "OCEAN_FCL"
     origin_location_id: UUID
     destination_location_id: UUID
@@ -19,6 +20,8 @@ class PricingRequest(BaseModel):
     requested_currency: str = Field(pattern=r"^[A-Z]{3}$")
     dangerous_goods: bool | None = Field(default=None, strict=True)
     incoterm: str | None = None
+    customer_role: Literal["BUYER", "SELLER", "UNKNOWN"] | None = None
+    has_pickup_address: bool = Field(default=False, strict=True)
 
     @field_validator("requested_currency", mode="before")
     @classmethod
@@ -70,5 +73,6 @@ class QuoteResult(BaseModel):
     optional_charges_available: list[dict] = Field(default_factory=list)
     rate_selection_metadata: dict = Field(default_factory=dict)
     status: Literal["PRICED", "NO_RATE_FOUND", "MISSING_FX", "AMBIGUOUS_RATE", "AMBIGUOUS_PRICING_RULE"]
+    warnings: list[dict] = Field(default_factory=list)
     error: str | None = None
     error_metadata: dict = Field(default_factory=dict)

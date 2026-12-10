@@ -1,0 +1,11 @@
+{
+  "declined": true,
+  "decline_reason": "No space available.",
+  "valid_from": null,
+  "valid_to": null,
+  "transit_days_min": null,
+  "transit_days_max": null,
+  "free_time_text": null,
+  "notes": null,
+  "lines": []
+}

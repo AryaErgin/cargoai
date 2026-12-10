@@ -53,8 +53,10 @@ def test_reassignment_rechecks_existing_accepted_lines_in_new_scope(sourcing_wor
     assert freight.status == "ACCEPTED" and freight.line_source == "MANUAL" and freight.amount_text == "bad"
     assert {i["code"] for i in freight.validation_issues} == {
         "AMOUNT_INVALID", "EQUIPMENT_NOT_REQUESTED", "LANE_DIFFERS_FROM_REQUEST", "COMPONENT_NOT_REQUESTED",
-        "CURRENCY_DIFFERS", "FX_MISSING_FOR_PRICING"}
-    assert origin.validation_issues == [] and origin.amount_text == "100"
+        "CURRENCY_DIFFERS", "FX_MISSING_FOR_PRICING", "MANUAL_LINE", "BASIS_MISSING"}
+    assert {i["code"] for i in origin.validation_issues} == {
+        "MANUAL_LINE", "UNMAPPED_CHARGE", "CURRENCY_MISSING", "BASIS_MISSING"}
+    assert origin.amount_text == "100"
 
 
 def test_port_name_matching_uses_accent_folding_and_whole_words():

@@ -1,0 +1,77 @@
+[
+  {
+    "name": "ocean-tariff.xlsx",
+    "kind": "XLSX",
+    "cell": "C2",
+    "lines": [
+      [
+        "OCEAN_FREIGHT",
+        "1175",
+        "USD",
+        "40HC",
+        "PER_CONTAINER"
+      ]
+    ],
+    "locators": [
+      "EXACT"
+    ],
+    "issues": []
+  },
+  {
+    "name": "paper-offer.pdf",
+    "kind": "PDF",
+    "lines": [
+      [
+        "OCEAN_FREIGHT",
+        "1160",
+        "USD",
+        "40HC",
+        "PER_CONTAINER"
+      ]
+    ],
+    "locators": [
+      "EXACT"
+    ],
+    "issues": [
+      "VALIDITY_REQUIRED"
+    ]
+  },
+  {
+    "name": "chat-image.png",
+    "kind": "IMAGE",
+    "lines": [
+      [
+        "OCEAN_FREIGHT",
+        "1140",
+        "USD",
+        "40HC",
+        "PER_CONTAINER"
+      ]
+    ],
+    "locators": [
+      "LLM_HINT"
+    ],
+    "issues": [
+      "VALIDITY_REQUIRED"
+    ]
+  },
+  {
+    "name": "chat-text.txt",
+    "kind": "CHAT_TEXT",
+    "lines": [
+      [
+        "OCEAN_FREIGHT",
+        "1130",
+        "USD",
+        "40HC",
+        "PER_CONTAINER"
+      ]
+    ],
+    "locators": [
+      "EXACT"
+    ],
+    "issues": [
+      "VALIDITY_REQUIRED"
+    ]
+  }
+]

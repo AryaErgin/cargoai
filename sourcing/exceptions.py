@@ -11,6 +11,14 @@ class InvalidSourcingRequest(SourcingError):
     code = "INVALID_REQUEST"
 
 
+class CarrierExtractionError(SourcingError):
+    http_status = 502
+
+    def __init__(self, code):
+        self.code = code if code in {"LLM_TIMEOUT", "LLM_ERROR", "INVALID_JSON", "REFUSAL", "SCHEMA_MISMATCH"} else "LLM_ERROR"
+        super().__init__("Carrier reply extraction failed")
+
+
 class SourcingNotFound(SourcingError):
     code = "NOT_FOUND"
     http_status = 404

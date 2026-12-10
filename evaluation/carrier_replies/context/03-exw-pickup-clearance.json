@@ -1,0 +1,25 @@
+{
+  "origin_name": "Shanghai",
+  "origin_locode": "CNSHA",
+  "origin_names": [
+    "Shanghai",
+    "CNSHA",
+    "Shanghai Port"
+  ],
+  "destination_name": "Mersin",
+  "destination_locode": "TRMER",
+  "destination_names": [
+    "Mersin",
+    "TRMER"
+  ],
+  "equipment_code": "40HC",
+  "requested_currency": "USD",
+  "requested_components": [
+    "PICKUP",
+    "ORIGIN",
+    "FREIGHT",
+    "DESTINATION"
+  ],
+  "effective_date": "2026-11-20",
+  "today": "2026-11-09"
+}

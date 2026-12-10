@@ -225,3 +225,49 @@ A forwarder committing a 6- or 12-month customer price while buying at shorter m
 Internal/dev manual endpoints under `/admin/rates` manage tenant-scoped ocean FCL sheets, directional lanes, charges and versioned replacements. Lifecycle: **DRAFT → ACTIVE → EXPIRED → ARCHIVED**. Historical economics are never silently overwritten or deleted; quotes keep their exact original rate/charge references. Descriptive/status edits are audited, and economic changes create successor IDs with structured diffs. Overlap warnings and duplicate/ambiguity checks reuse existing pricing rules.
 
 Every rate-management service request explicitly requires `tenant_id`. HTTP administration is blocked until authenticated internal access is implemented; service-level workflows and tests remain available. No frontend rate UI or file ingestion exists. Future Excel/CSV imports will use the same validation and service layer rather than bypassing business rules. See [API, versioning and import contract](docs/rate-management.md).
+
+## Reviewing carrier replies locally
+
+Run the migrations and demo seed above. Set `CARGOAI_DEMO_TENANT_ID` to the `tenant_id` printed by the seed. For operator access set `CARGOAI_LOCAL_INTERNAL_OPERATOR=1` in the backend environment and restart the loopback server. Open `http://localhost:3000/internal/sourcing`. The operator API checks the local connection and the active `demo-forwarder` tenant.
+
+Start sourcing for a shipment without a usable stored rate. Export an approved RFQ and mark it sent after sending it yourself. Import the carrier's reply as an EML or paste its text. An RFQ reference or reply header can match the message automatically. Assign an unmatched or ambiguous reply to its RFQ in the queue. Select **Extract** to send the reply text and limited lane context to the configured OpenAI model. The operator can also enter charges manually.
+
+Check the evidence, amount, currency, equipment, charge basis, validity and requested components. Accept the applicable lines and discard alternatives. Resolve blocking issues and acknowledge the displayed warnings before approving the carrier quote. Approval creates a tenant-scoped spot rate for subsequent pricing. A carrier's refusal can be recorded as declined.
+
+The operator CLI uses the same commands as the local review screen. Run these in the backend environment with the demo tenant configured. Both retention commands print a dry-run summary by default. Add `--execute` after reviewing the counts to apply the changes. Contact erasure requires the contact UUID.
+
+```powershell
+python -m sourcing.cli --help
+python -m sourcing.cli replies
+python -m sourcing.cli quotes
+python -m sourcing.cli purge
+python -m sourcing.cli erase-contact --help
+python -m app.carrier_reply_cli extract --help
+python -m evaluation.evaluate_carrier_reply
+```
+
+The benchmark scores 16 synthetic replies against hand-written reference outputs offline. To evaluate a saved model run, use `--outputs evaluation/carrier_replies/recorded/<run>`. To submit all synthetic cases to the API, set the backend key and run `python -m evaluation.evaluate_carrier_reply --live --record <new-run-name>`. The reference scores measure the evaluator's agreement with its annotations. Model quality is measured on a separately recorded run.
+
+| Backend setting | Default | Purpose |
+| --- | --- | --- |
+| `CARGOAI_LOCAL_INTERNAL_OPERATOR` | Off | Set to `1` for the local demo operator screen and API. |
+| `CARGOAI_CARRIER_REPLY_MODEL` | `gpt-6-luna` | Model for explicit reply extraction. |
+| `CARGOAI_CARRIER_REPLY_TIMEOUT_SECONDS` | 30 | API timeout, 5–120 seconds. |
+| `CARGOAI_CARRIER_REPLY_MAX_EXTRACTIONS` | 3 | Attempt limit per quote, 1–10. |
+| `CARGOAI_SPOT_MAX_VALIDITY_DAYS` | 92 | Longer spot offers require acknowledgment. |
+| `CARGOAI_SOURCING_OUTLIER_LOW_RATIO` | 0.5 | Lower freight-to-benchmark ratio triggering review. |
+| `CARGOAI_SOURCING_OUTLIER_HIGH_RATIO` | 2.0 | Upper freight-to-benchmark ratio triggering review. |
+| `CARGOAI_SOURCING_RETENTION_MONTHS` | 24 | Age cutoff for eligible sourcing records, 1–120 months. |
+| `CARGOAI_INBOUND_MAX_FILE_BYTES` | 5242880 | Maximum bytes in each attachment or screenshot. |
+| `CARGOAI_INBOUND_MAX_EML_BYTES` | 10485760 | Maximum bytes in an inbound EML with attachments. |
+| `CARGOAI_INBOUND_MAX_DOCUMENTS` | 5 | Maximum attachments per message. |
+| `CARGOAI_IMAGE_TRANSCRIBE_MODEL` | Carrier reply model | Vision-capable model for confirmed screenshot transcription. |
+| `CARGOAI_IMAGE_TRANSCRIBE_TIMEOUT_SECONDS` | 30 | Screenshot transcription timeout, 5–120 seconds. |
+
+The benchmark and automated tests use synthetic data. A real `OPENAI_API_KEY` belongs only in the local backend environment.
+
+In operator review, select an individual attachment to parse. The workbook reader filters to the requested ports and equipment. Unfamiliar headers can be mapped using a small sample. Text PDFs retain page references. For a scanned page, upload a cropped screenshot and confirm it contains no personal data before transcription. Review the image alongside its proposed charges. To check the four synthetic workbook, PDF, chat and image examples offline, run `python -m evaluation.evaluate_carrier_documents`.
+
+Use **Offer comparison** to compare totals in the request currency and select an approved offer. Create a Turkish or English customer draft from that offer. Acknowledge incomplete coverage first. The draft lists the excluded components and uses the tenant's sell-price presentation. **Reminders** shows overdue requests and expiring offers. Download a follow-up for manual sending and record it as sent separately. Set `CARGOAI_REMINDER_EXPIRY_DAYS` (1–60, default 7) to change the expiry window.
+
+Review corrections with `python -m sourcing.cli extraction-accuracy --since 2026-12-01`. For a reviewed text-based quote, `python -m sourcing.cli export-benchmark-candidate --quote-id UUID` writes an anonymized local candidate under the ignored `evaluation/carrier_replies/candidates/` directory. Inspect each candidate before sharing it. Retention and contact erasure also clear stored attachment bytes, transcripts and correction text. Source coordinates and the amounts behind approved rates remain available for audit.

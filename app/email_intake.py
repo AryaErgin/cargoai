@@ -2,7 +2,7 @@
 from collections import deque
 from datetime import timezone
 from email import policy
-from email.parser import BytesHeaderParser, BytesParser
+from email.parser import BytesParser
 from html.parser import HTMLParser
 from hashlib import sha256
 import re
@@ -37,9 +37,17 @@ def decode_email(raw: bytes) -> dict:
     if not raw or len(raw) > MAX_EMAIL_BYTES:
         raise ValueError("Email must be nonempty and at most 1 MB.")
     message = BytesParser(policy=policy.default).parsebytes(raw)
+    return _decoded(message)
+
+
+def _decoded(message, *, allow_attachment_only=False):
     if not any(message.get(key) for key in ("From", "Subject", "To")):
         raise ValueError("Upload a valid .eml email with message headers.")
     part = message.get_body(preferencelist=("plain", "html"))
+    if part is None and allow_attachment_only and next(message.iter_attachments(), None) is not None:
+        return {"subject": str(message.get("Subject", "")), "sender": str(message.get("From", "")),
+                "text": f"Subject: {message.get('Subject', '')}\n\n",
+                "attachments_ignored": sum(1 for _ in message.iter_attachments())}
     if part is None or part.get_content_disposition() == "attachment":
         raise ValueError("Email has no readable text body.")
     body = part.get_content()
@@ -51,7 +59,7 @@ def decode_email(raw: bytes) -> dict:
         body = "".join(parser.parts)
     subject = str(message.get("Subject", ""))
     text = f"Subject: {subject}\n\n{body.strip()}"
-    if not body.strip():
+    if not body.strip() and not (allow_attachment_only and next(message.iter_attachments(), None) is not None):
         raise ValueError("Email has an empty body.")
     if len(text) > 20_000:
         raise ValueError("Email text must be at most 20,000 characters.")
@@ -71,10 +79,18 @@ def _single_message_id(headers, name):
     return None
 
 
-def decode_email_envelope(raw: bytes) -> dict:
+def decode_email_envelope(raw: bytes, *, max_bytes=MAX_EMAIL_BYTES, include_attachments=False) -> dict:
     """Decode a carrier reply. The public mail decoder keeps its original four fields."""
-    decoded = decode_email(raw)
-    headers = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+    if not raw or len(raw) > max_bytes:
+        raise ValueError("Email exceeds the configured size limit or is empty")
+    headers = BytesParser(policy=policy.default).parsebytes(raw)
+    decoded = _decoded(headers, allow_attachment_only=include_attachments)
+    attachments = []
+    if include_attachments:
+        from sourcing.inbound_files import check_document_count
+        check_document_count(decoded["attachments_ignored"])
+        for part in headers.iter_attachments():
+            attachments.append((part.get_filename(), part.get_payload(decode=True) or b""))
     senders = headers.get_all("From", [])
     address = display_name = None
     if len(senders) == 1 and not senders[0].defects and len(senders[0].addresses) == 1:
@@ -92,4 +108,4 @@ def decode_email_envelope(raw: bytes) -> dict:
             "in_reply_to": _single_message_id(headers, "In-Reply-To"), "references": list(references),
             "from_address": address, "from_display_name": display_name,
             "date_header": date.astimezone(timezone.utc) if date and date.tzinfo else None,
-            "checksum": sha256(raw).hexdigest()}
+            "checksum": sha256(raw).hexdigest(), "attachments": attachments}

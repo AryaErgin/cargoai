@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -6,17 +6,22 @@ from sqlalchemy import (Boolean, CheckConstraint, Date, ForeignKey, ForeignKeyCo
                         Numeric, String, Text, Uuid)
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
-from database.base import Base, UUIDPrimaryKey, TenantOwned, Timestamps, CreatedAt, owned, tenant_fk
+from database.base import Base, UUIDPrimaryKey, TenantOwned, Timestamps, CreatedAt, UTCDateTime, owned, tenant_fk
 from database.models.enums import RATE_MODE, QUOTE_STATUS, COMMERCIAL_TYPE, CUSTOMER_ROLE, SOURCING_STATUS
 
 
 class QuoteRequest(UUIDPrimaryKey, TenantOwned, Timestamps, Base):
     __tablename__ = "quote_requests"
     __table_args__ = (*owned(), tenant_fk("customer_id", "customers"),
+                      ForeignKeyConstraint(["tenant_id", "selected_carrier_quote_id"],
+                                           ["carrier_quotes.tenant_id", "carrier_quotes.id"],
+                                           name="fk_selected_carrier_quote_id_carrier_quotes_tenant", use_alter=True),
                       CheckConstraint("container_count IS NULL OR container_count > 0", name="positive_container_count"),
                       CheckConstraint("gross_weight_kg IS NULL OR gross_weight_kg > 0", name="positive_gross_weight"),
                       Index("ix_quote_requests_fingerprint", "tenant_id", "request_fingerprint"))
     customer_id: Mapped[UUID | None] = mapped_column(Uuid)
+    selected_carrier_quote_id: Mapped[UUID | None] = mapped_column(Uuid)
+    selected_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     source_text: Mapped[str | None] = mapped_column(Text)
     mode: Mapped[str | None] = mapped_column(RATE_MODE)
     # Reviewed, structured shipment facts (carrier sourcing). Nullable so legacy rows stay valid.
