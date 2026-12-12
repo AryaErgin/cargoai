@@ -35,3 +35,7 @@
 .op-table th,.op-table td {padding:8px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top}
 .op-workspace a:focus-visible,.op-workspace input:focus-visible,.op-workspace select:focus-visible {outline:3px solid #6089ed; outline-offset:2px}
 @media(max-width:720px){.op-split,.op-grid {grid-template-columns:minmax(0,1fr)} .op-table td {min-width:6rem}}
+
+.op-badge { display: inline-block; padding: 0 0.4rem; border-radius: 0.25rem; font-size: 0.85em; background: #e6eef7; }
+.op-badge-missing { background: #fdecea; }
+.op-badge-excluded, .op-badge-out_of_scope { background: #eeeeee; }

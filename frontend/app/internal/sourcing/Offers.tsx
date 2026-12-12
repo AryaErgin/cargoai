@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import { operator, type Offer, type CustomerDraft } from "../../../lib/internalSourcing";
 import { human, download, Notice, useAction, useResource } from "./state";
+import DoorToDoor from "./DoorToDoor";
 
 export function CustomerDraftPanel({requestId, offer}: {requestId:string;offer:Offer}) {
   const [language,setLanguage] = useState("tr");
@@ -46,5 +47,6 @@ export default function Offers({requestId}: {requestId:string}) {
         <small>{o.issue_codes.map(human).join(" · ")}</small></td>
       <td>{o.quote_id === selectedId ? <strong>Selected</strong> : <button disabled={action.busy || o.status !== "APPROVED"}
         onClick={() => void action.run(() => operator.selectOffer(requestId,o.quote_id),data.refresh)}>Select offer</button>}</td></tr>)}</tbody>
-    </table></div>}<Notice error={action.error}/>{selected && <CustomerDraftPanel key={selected.quote_id+selected.missing_components.join(",")} requestId={requestId} offer={selected}/>}</section>;
+    </table></div>}<Notice error={action.error}/>{selected && <CustomerDraftPanel key={selected.quote_id+selected.missing_components.join(",")} requestId={requestId} offer={selected}/>}
+    <DoorToDoor key={selectedId ?? "none"} requestId={requestId}/></section>;
 }

@@ -95,6 +95,22 @@ export type Offer = ReturnType<typeof offer>;
 export type CustomerDraft = ReturnType<typeof parseCustomerDraft>;
 export type ReplyDocument = ReturnType<typeof documentShape>;
 
+const d2dStatus = choice(["PRICED","MISSING","EXCLUDED","OUT_OF_SCOPE"]);
+const d2dCandidate = shape({row_id: id, family: str, version_no: integer, place_text: str, weight_max_kg: nullable(str),
+  amount: str, currency: str, basis: str});
+const d2dComponent = shape({component: choice(components), status: d2dStatus,
+  source_kind: nullable(choice(["TARIFF","CARRIER_OFFER","STORED_RATE"])), buy_amount: amount, sell_amount: amount,
+  source_label: optional(str), override: optional(bool), candidates: optional(list(d2dCandidate))});
+export const parseD2DPreview = shape({status: choice(["PRICED","BLOCKED"]), currency: str, components: list(d2dComponent),
+  buy_total: amount, sell_total: amount, excluded: list(str), issues: list(parseIssue), preview_token: id,
+  valid_until: textOrNull});
+const parseD2DQuote = shape({quote_id: id, sell_total: str, currency: str, valid_until: textOrNull});
+const parseD2DDraft = shape({draft_id: id, subject: str, body: str, sell_total: str, currency: str});
+export type D2DPreview = ReturnType<typeof parseD2DPreview>;
+export type D2DComponent = ReturnType<typeof d2dComponent>;
+export type D2DChoice = {overrides: Record<string, {kind: "TARIFF_ROW"; id: string}>; excluded: string[]};
+export type D2DDraft = ReturnType<typeof parseD2DDraft>;
+
 export class OperatorModeDisabled extends Error {
   constructor() { super("Operator mode is disabled. Enable local internal operator access on the backend."); }
 }
@@ -145,6 +161,11 @@ export const operator = {
     {carrier_quote_id:quote}, shape({selected_carrier_quote_id:id})),
   customerDraft: (key: string, language: string, ack: boolean, confirmFreeTime: boolean) => post("/quote-requests/"+part(key)+"/customer-draft",
     {language, acknowledged_warnings:ack ? ["RATE_SCOPE_INCOMPLETE"] : [], ...(confirmFreeTime ? {confirm_free_time:true} : {})}, parseCustomerDraft),
+  d2dPreview: (key: string, body: D2DChoice) => post("/quote-requests/"+part(key)+"/door-to-door/preview", body, parseD2DPreview),
+  d2dAssemble: (key: string, body: D2DChoice, token: string, acks: string[]) => post("/quote-requests/"+part(key)+"/door-to-door/assemble",
+    {...body, preview_token: token, acknowledged_warnings: acks}, parseD2DQuote),
+  d2dDraft: (key: string, quote: string, language: string) => post("/quote-requests/"+part(key)+"/door-to-door/customer-draft",
+    {quote_id: quote, language}, parseD2DDraft),
   customerEml: (key: string) => fileBlob("/customer-drafts/"+part(key)+"/eml","message/rfc822"),
   reminders: (days: string, signal?: AbortSignal) => get("/reminders" + (days ? "?"+new URLSearchParams({days}) : ""), reminders,signal),
   followupEml: (key: string) => fileBlob("/rfqs/"+part(key)+"/followup-eml","message/rfc822"),
