@@ -1,17 +1,22 @@
 """Generate and save a private, operator-reviewed draft using the explicitly selected rate."""
 from email.message import EmailMessage
 from email.policy import SMTP
+from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from database.models import (CarrierQuoteLine, CustomerQuotationDraft, Quote, Rate, Supplier, SupplierContact, Tenant)
+from database.models import (CarrierQuoteLine, CustomerQuotationDraft, InlandTariffFamily, Location, Quote, Rate, Supplier,
+                             SupplierContact, Tenant)
 from database.repositories._scoped import create_owned, get_owned
 from database.repositories.carrier_reply_repository import get_carrier_quote
 from database.repositories.sourcing_repository import get_quote_request
 from pricing.pricing_engine import price_quote
-from sourcing.customer_quote_template import assert_customer_safe, assert_no_contact_details, render_customer_draft
+from pricing.charge_scope import single_line
+from sourcing.customer_quote_template import (assert_customer_safe, assert_no_contact_details, render_customer_draft,
+                                               render_d2d_draft)
 from sourcing.events import record_event
 from sourcing.exceptions import InvalidSourcingRequest, InvalidTransition, SourcingConflict, SourcingNotFound
 from sourcing.extraction_validation import quote_context
@@ -88,6 +93,70 @@ def create_customer_draft(session, tenant_id, quote_request_id, payload, *, chan
                  details={"draft_id": str(draft.id), "quote_id": str(result.quote_id)})
     return {"draft_id": str(draft.id), "subject": subject, "body": body, "sell_total": str(result.sell_total),
             "currency": result.currency, "excluded_components": excluded, "warnings": result.warnings}
+
+
+class D2DDraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quote_id: UUID
+    language: Literal["tr", "en"]
+
+
+def _d2d_forbidden(session, tenant_id, snapshot):
+    """Operator-only values that must never reach a door-to-door customer draft (plan B.7)."""
+    suppliers = session.scalars(select(Supplier.name).where(Supplier.tenant_id == tenant_id))
+    contacts = session.execute(select(SupplierContact.name, SupplierContact.email).where(SupplierContact.tenant_id == tenant_id))
+    families = session.scalars(select(InlandTariffFamily.name).where(InlandTariffFamily.tenant_id == tenant_id))
+    names = [*suppliers, *families, *(value for contact in contacts for value in contact if value)]
+    amounts = {Decimal(value) for value in (snapshot.get("buy_total"), snapshot.get("margin_amount")) if value}
+    amounts.update(Decimal(c["buy_amount"]) for c in snapshot["components"] if c.get("buy_amount"))
+    for line in snapshot["lines"]:
+        amounts.update(Decimal(line[key]) for key in ("source_amount", "source_total", "converted_total"))
+    for component in snapshot["components"]:
+        amounts.update(Decimal(c["amount"]) for c in component.get("candidates", ()))
+    return {"names": names, "amounts": {amount for amount in amounts if amount}}
+
+
+@command
+def create_d2d_customer_draft(session, tenant_id, quote_request_id, payload, *, channel="CLI"):
+    form = D2DDraftInput.model_validate(payload)
+    request = get_quote_request(session, tenant_id, quote_request_id, for_update=True)
+    if not request:
+        raise SourcingNotFound()
+    quote = get_owned(session, Quote, tenant_id, form.quote_id)
+    if not quote or quote.quote_request_id != request.id:
+        raise SourcingNotFound()
+    if quote.quote_kind != "DOOR_TO_DOOR" or quote.status != "DRAFT" or not quote.calculation_json:
+        raise InvalidTransition("Only an assembled door-to-door quote can be drafted")
+    tenant = session.get(Tenant, tenant_id)
+    if tenant.inland_fees_vat_display != "EXCLUDED_WITH_NOTE":
+        # VAT-inclusive customer totals need a VAT computation that does not exist yet: fail closed.
+        raise InvalidTransition("VAT-inclusive door-to-door drafts are not supported yet")
+    snapshot = quote.calculation_json
+    sell_by_group = {name: Decimal(value) for name, value in snapshot["sell_by_group"].items()}
+    items = [(line["charge_code"], Decimal(line["converted_total"])) for line in snapshot["lines"]]
+    origin = session.get(Location, request.origin_location_id)
+    destination = session.get(Location, request.destination_location_id)
+    lane = f"{single_line(origin.name)} → {single_line(destination.name)}"
+    signature = [tenant.rfq_sender_name, tenant.name, tenant.rfq_sender_email, tenant.rfq_sender_phone]
+    forbidden = _d2d_forbidden(session, tenant_id, snapshot)
+    for text in [*signature, origin.name, destination.name]:
+        if text:
+            assert_customer_safe(text, forbidden)
+    priced = [c["component"] for c in snapshot["components"] if c["status"] == "PRICED"]
+    vat_note = any(name in priced for name in ("PICKUP", "DELIVERY")) or any(
+        line["source"].get("kind") == "SERVICE_FEE" for line in snapshot["lines"])
+    subject, body = render_d2d_draft(form.language, tenant.quote_presentation, lane, quote.sell_total, quote.currency,
+                                     sell_by_group, items, snapshot["excluded"], quote.quote_valid_until, vat_note,
+                                     signature)
+    assert_customer_safe(subject + "\n" + body, forbidden)
+    draft = create_owned(session, CustomerQuotationDraft, tenant_id, {
+        "quote_request_id": request.id, "draft_kind": "DOOR_TO_DOOR", "carrier_quote_id": None, "quote_id": quote.id,
+        "language": form.language, "template_version": f"customer_quote_d2d_{form.language}_v1", "subject": subject,
+        "body": body, "acknowledged_warnings": snapshot.get("acknowledged_warnings", [])})
+    record_event(session, tenant_id, "QUOTE_REQUEST", request.id, "CUSTOMER_DRAFT_CREATED", channel,
+                 details={"draft_id": str(draft.id), "quote_id": str(quote.id), "kind": "DOOR_TO_DOOR"})
+    return {"draft_id": str(draft.id), "subject": subject, "body": body, "sell_total": str(quote.sell_total),
+            "currency": quote.currency, "excluded_components": snapshot["excluded"]}
 
 
 def export_customer_eml(session, tenant_id, draft_id):

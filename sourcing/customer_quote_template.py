@@ -117,3 +117,41 @@ def render_customer_draft(language, presentation, result, included, excluded, it
         body.append(("Free time: " if en else "Serbest süre: ") + single_line(free_time))
     body.extend(["", "Kind regards," if en else "Saygılarımızla,", *filter(None, map(single_line, signature))])
     return subject, "\n".join(body)
+
+
+# Door-to-door layout (plan B.4/T-B11): groups in transport order; customs duties and taxes are always excluded.
+D2D_ORDER = ("PICKUP", "ORIGIN", "FREIGHT", "DESTINATION", "DELIVERY")
+D2D_LABELS = {
+    "en": {"PICKUP": "Pre-carriage", "ORIGIN": "Origin charges (incl. export customs clearance)",
+           "FREIGHT": "Ocean freight", "DESTINATION": "Destination charges", "DELIVERY": "On-carriage",
+           "DUTIES_AND_TAXES": "Customs duties and taxes"},
+    "tr": {"PICKUP": "Ön taşıma", "ORIGIN": "Çıkış masrafları (gümrükleme dahil)", "FREIGHT": "Navlun",
+           "DESTINATION": "Varış masrafları", "DELIVERY": "Teslimat", "DUTIES_AND_TAXES": "Gümrük vergi ve harçları"},
+}
+VAT_NOTE = {"en": "Inland haulage and customs service fees exclude VAT.",
+            "tr": "İç nakliye ve gümrükleme hizmet ücretlerine KDV dahil değildir (KDV hariç)."}
+
+
+def render_d2d_draft(language, presentation, lane, total, currency, sell_by_group, item_parts, excluded, valid_to,
+                     vat_note, signature):
+    """`sell_by_group` is the stored per-group sell split; `item_parts` are (charge code, buy cost) for ITEMIZED."""
+    en = language == "en"
+    labels = D2D_LABELS[language]
+    subject = ("Door-to-door quotation" if en else "Kapıdan kapıya teklif") + " | " + lane
+    body = ["Dear customer," if en else "Sayın müşterimiz,", "", lane,
+            ("Total" if en else "Toplam") + f": {total:.2f} {currency}"]
+    if presentation == "GROUPED":
+        body.extend(f"{labels[leg]}: {sell_by_group[leg]:.2f} {currency}" for leg in D2D_ORDER if leg in sell_by_group)
+    elif presentation == "ITEMIZED":
+        parts = [(ITEMS[code][0 if en else 1] if code in ITEMS else ("Other charges" if en else "Diğer masraflar"), cost)
+                 for code, cost in item_parts]
+        body.extend(f"{label}: {amount:.2f} {currency}" for label, amount in _allocated(parts, total))
+    body.append(("Included: " if en else "Dahil: ") + ", ".join(labels[leg] for leg in D2D_ORDER if leg in sell_by_group))
+    body.extend(("Excluded: " if en else "Hariç: ") + labels[item] for item in (*D2D_ORDER, "DUTIES_AND_TAXES")
+                if item in excluded)
+    if vat_note:
+        body.append(VAT_NOTE[language])
+    if valid_to is not None:
+        body.append(("Valid until: " if en else "Geçerlilik sonu: ") + valid_to.isoformat())
+    body.extend(["", "Kind regards," if en else "Saygılarımızla,", *filter(None, map(single_line, signature))])
+    return subject, "\n".join(body)
