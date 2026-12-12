@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { ApiError } from "../../../lib/pricing";
 import { components, operator, quoteStates, severities, type Issue, type Line, type Quote } from "../../../lib/internalSourcing";
 import { Notice, Pager, useAction, useResource } from "./state";
 import Provenance from "./Provenance";
 import { useT, type Message } from "../../../lib/i18n";
+import { useLlm } from "../LlmState";
 
 const reasons = ["EXTRACTION_ERROR","CARRIER_CLARIFIED","OPERATOR_CHOICE","MISSED_LINE","OTHER"];
 function useCorrection() {
@@ -96,6 +97,8 @@ export function QuotePanel({quote, refresh}: {quote: Quote; refresh: () => void}
   const [reason, setReason] = useState("");
   const [result, setResult] = useState("");
   const action = useAction();
+  const llmOn = useLlm().state === "on";
+  const extractHint = useId();
   const active = ["PENDING_EXTRACTION","EXTRACTION_FAILED","NEEDS_REVIEW"].includes(quote.status);
   const editable = ["EXTRACTION_FAILED","NEEDS_REVIEW"].includes(quote.status);
   const allIssues = [...quote.validation_issues, ...quote.lines.flatMap(l => l.validation_issues)];
@@ -117,8 +120,10 @@ export function QuotePanel({quote, refresh}: {quote: Quote; refresh: () => void}
         <Provenance id={l.line_id}/>{l.created_rate_charge_id && <Provenance kind="rate-charges" id={l.created_rate_charge_id}/>}</div>)}</div></div>
     {active && <fieldset disabled={action.busy || !quote.attempts_left}>
       {quote.status === "NEEDS_REVIEW" && <label className="op-check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)}/>{t("Replace reviewed lines")}</label>}
-      <button disabled={quote.status === "NEEDS_REVIEW" && !replace} onClick={() => void action.run(() => operator.extract(quote.quote_id, replace), refreshReview)}>
-        {quote.extraction_attempts ? t("Re-extract") : t("Extract")} {t("({n} attempts left)", {n: quote.attempts_left})}</button></fieldset>}
+      <button disabled={!llmOn || (quote.status === "NEEDS_REVIEW" && !replace)} aria-describedby={llmOn ? undefined : extractHint}
+        onClick={() => void action.run(() => operator.extract(quote.quote_id, replace), refreshReview)}>
+        {quote.extraction_attempts ? t("Re-extract") : t("Extract")} {t("({n} attempts left)", {n: quote.attempts_left})}</button>
+      {!llmOn && <p id={extractHint} className="field-warning">{t("AI extraction is off. Add charge lines manually below.")}</p>}</fieldset>}
     {editable && <QuoteFields quote={quote} onSaved={refreshReview}/>}
     <h3>{t("Charge lines")}</h3><div className="op-table"><table><thead><tr><th>{t("Charge")}</th><th>{t("Amount")}</th><th>{t("Scope")}</th><th>{t("Review")}</th></tr></thead>
     <tbody>{quote.lines.map(l => <tr key={l.line_id}><td>{l.raw_label}<small>{l.charge_type_code}</small></td>

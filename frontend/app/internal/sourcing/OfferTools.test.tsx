@@ -6,10 +6,13 @@ import Provenance from "./Provenance";
 import Offers from "./Offers";
 import Reminders from "./Reminders";
 import ReplyUpload from "./ReplyUpload";
+import {LlmStateProvider} from "../LlmState";
+import {LanguageProvider} from "../../../lib/i18n";
 
 const json=(d:unknown)=>new Response(JSON.stringify(d));
 const btn=(name:string)=>screen.getByRole("button",{name}) as HTMLButtonElement;
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+const llmOn={enabled:true,changed_at:null,consent_version:"llm-consent-v1"};
 it("posts chats without modifying their source and uploads screenshots with the chosen RFQ",async()=>{
   const receipt={message_id:"m",match_status:"UNMATCHED",match_method:null,carrier_rfq_id:null,carrier_quote_id:null,warnings:[],duplicate:false};
   const request={quote_request_id:"r",origin:"Izmir",destination:"Shanghai",equipment:"40HC",effective_date:"2026-12-10",
@@ -36,12 +39,16 @@ it("posts chats without modifying their source and uploads screenshots with the 
   expect(mock.mock.calls.find(([p])=>p.includes("/replies/image?carrier_rfq_id=rfq1"))![1]?.body).toBe(png);
 });
 it("requires explicit privacy confirmation before image transcription",async()=>{
-  const mock=vi.fn(async (_u:string,_i?:RequestInit)=>json({}));vi.stubGlobal("fetch",mock);
-  render(<ul><Attachment doc={{kind:"IMAGE",document_id:"d",original_filename:"rates.png",parse_status:"PENDING",parse_error_code:null}} refresh={()=>{}}/></ul>);
+  const mock=vi.fn(async (u:string,_i?:RequestInit)=>json(u.endsWith("/settings/llm") ? llmOn : {}));vi.stubGlobal("fetch",mock);
+  render(<LlmStateProvider><ul><Attachment doc={{kind:"IMAGE",document_id:"d",original_filename:"rates.png",parse_status:"PENDING",parse_error_code:null}} refresh={()=>{}}/></ul></LlmStateProvider>);
+  // While the AI state loads the button is disabled with a hint; once it is on only the privacy box gates it.
+  expect(screen.getByText(/AI reading is off/)).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByText(/AI reading is off/)).toBeNull());
   expect(btn("Transcribe screenshot").disabled).toBe(true);
   fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(btn("Transcribe screenshot"));
-  await waitFor(()=>expect(mock).toHaveBeenCalledTimes(1));
-  expect(JSON.parse(mock.mock.calls[0][1]?.body as string)).toEqual({pii_confirmed:true});
+  const parses=()=>mock.mock.calls.filter(([u])=>u.endsWith("/documents/d/parse"));
+  await waitFor(()=>expect(parses()).toHaveLength(1));
+  expect(JSON.parse(parses()[0][1]?.body as string)).toEqual({pii_confirmed:true});
 });
 it("highlights PDF text with Unicode offsets and the original cell in its grid",async()=>{
   const mock=vi.fn(async (url:string)=>json(url.includes("pdf") ?
@@ -86,4 +93,36 @@ it("refreshes reminders after recording a manual follow-up",async()=>{
   fireEvent.change(screen.getByLabelText("Expiry window (days)"),{target:{value:"10"}});fireEvent.click(btn("Apply window"));
   await screen.findByText(/Rate Q/);expect(mock.mock.calls.some(([url])=>url.endsWith("?days=10"))).toBe(true);
   fireEvent.click(btn("Mark follow-up manually sent"));await screen.findByText(/1 follow-ups/);expect(sent).toBe(1);
+});
+
+const doc=(kind:"XLSX"|"PDF"|"IMAGE",id:string)=>({kind,document_id:id,original_filename:id+"."+kind.toLowerCase(),parse_status:"PENDING" as const,parse_error_code:null});
+function renderDocs(){
+  return render(<LanguageProvider><LlmStateProvider><ul>
+    <Attachment doc={doc("XLSX","sheet")} refresh={()=>{}}/><Attachment doc={doc("PDF","pdf")} refresh={()=>{}}/>
+    <Attachment doc={doc("IMAGE","shot")} refresh={()=>{}}/></ul></LlmStateProvider></LanguageProvider>);
+}
+it("keeps XLSX parsing and disables PDF and screenshot reading with a hint when AI is off",async()=>{
+  const mock=vi.fn(async (u:string,_i?:RequestInit)=>json(u.endsWith("/settings/llm") ? {enabled:false,changed_at:null,consent_version:null} : {}));
+  vi.stubGlobal("fetch",mock);
+  renderDocs();
+  await waitFor(()=>expect(mock).toHaveBeenCalledTimes(1));
+  const [xlsx,pdf]=screen.getAllByRole("button",{name:"Parse attachment"}) as HTMLButtonElement[];
+  expect(pdf.disabled).toBe(true);
+  const hints=screen.getAllByText("AI reading is off for this company. Add the lines by hand.");
+  expect(hints).toHaveLength(2);
+  expect(pdf.getAttribute("aria-describedby")).toBe(hints[0].id);
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(btn("Transcribe screenshot").disabled).toBe(true);
+  expect(xlsx.disabled).toBe(false);
+  expect(xlsx.getAttribute("aria-describedby")).toBeNull();
+  fireEvent.click(xlsx);
+  await waitFor(()=>expect(mock).toHaveBeenCalledTimes(2));
+  expect(mock.mock.calls[1][0]).toMatch(/\/documents\/sheet\/parse$/);
+});
+it("shows the AI-off reading hint in Turkish",async()=>{
+  localStorage.setItem("cargoai.operatorLanguage","tr");
+  vi.stubGlobal("fetch",vi.fn(async()=>json({enabled:false,changed_at:null,consent_version:null})));
+  renderDocs();
+  expect(await screen.findAllByText("Bu şirket için AI ile okuma kapalı. Satırları elle ekleyin.")).toHaveLength(2);
+  localStorage.clear();
 });

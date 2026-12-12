@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useId, useState, type FormEvent } from "react";
 import { inland, type Family, type TariffVersion } from "../../../lib/internalSourcing";
 import { AccessDisabled, Notice, Pager, useAction, useResource } from "../sourcing/state";
 import { LanguageProvider, LanguageSwitch, useT } from "../../../lib/i18n";
 import "../sourcing/operator.css";
 import SessionBar from "../SessionBar";
+import { LlmOffNotice, LlmStateProvider, useLlm } from "../LlmState";
 import MappingEditor from "./MappingEditor";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -113,6 +114,8 @@ function VersionView({id}: {id: string}) {
   const data = useResource(useCallback(signal => inland.version(id, offset, signal), [id, offset]));
   const [diffAcks, setDiffAcks] = useState<string[]>([]);
   const action = useAction();
+  const llmOn = useLlm().state === "on";
+  const mapHint = useId();
   if (!data.value) return data.error ? <Notice error={data.error}/> : <p role="status">{t("Loading version…")}</p>;
   const v = data.value;
   return <section className="op-card" aria-label={t("Tariff version")}><h2>{t("Version {n}", {n: v.version_no})} · {h(v.status)}</h2>
@@ -121,8 +124,9 @@ function VersionView({id}: {id: string}) {
       {v.mapping_source && ` · ${t("columns:")} ${h(v.mapping_source)}`}</p>
     {v.issues.length > 0 && <ul aria-label={t("Tariff issues")}>{v.issues.map((i, n) => <li key={n}
       className={i.severity === "BLOCKING" ? "field-error" : undefined}>{h(i.severity)}: {h(i.code)}</li>)}</ul>}
-    {v.status === "DRAFT" && v.rows_count === 0 && <button disabled={action.busy} onClick={() => void action.run(
-      () => inland.mapColumns(v.version_id), data.refresh)}>{t("Propose column mapping (AI, needs acknowledgement)")}</button>}
+    {v.status === "DRAFT" && v.rows_count === 0 && <><button disabled={action.busy || !llmOn} aria-describedby={llmOn ? undefined : mapHint}
+      onClick={() => void action.run(() => inland.mapColumns(v.version_id), data.refresh)}>{t("Propose column mapping (AI, needs acknowledgement)")}</button>
+      {!llmOn && <p id={mapHint} className="field-warning">{t("AI is off. Use Edit column mapping.")}</p>}</>}
     <MappingEditor version={v} saved={data.refresh}/>
     {v.amounts_to_confirm > 0 && <p className="field-warning">{t("{n} ambiguous amounts need confirmation before activation.", {n: v.amounts_to_confirm})}</p>}
     <div className="op-table"><table><thead><tr><th>{t("Place")}</th><th>{t("Port")}</th><th>{t("Equipment")}</th><th>{t("Weight band")}</th><th>{t("Amount")}</th></tr></thead>
@@ -191,8 +195,8 @@ function TariffsWorkspace() {
       <aside className="verification-notice" role="note">{t("Internal operator mode - shows trucker tariffs and buy prices")}</aside>
       {disabled ? <section className="op-card"><h2>{t("Operator mode is disabled")}</h2>
         <p>{t("Enable local internal operator access for the demo tenant to open this workspace.")}</p></section>
-        : <AccessDisabled.Provider value={deny}><nav className="op-nav"><a href="/internal/sourcing">{t("Carrier sourcing")}</a></nav>
-          <Workspace/></AccessDisabled.Provider>}</div></main>;
+        : <AccessDisabled.Provider value={deny}><LlmStateProvider><nav className="op-nav"><a href="/internal/sourcing">{t("Carrier sourcing")}</a></nav>
+          <LlmOffNotice/><Workspace/></LlmStateProvider></AccessDisabled.Provider>}</div></main>;
 }
 
 export default function TariffsPage() {

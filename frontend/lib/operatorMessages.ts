@@ -385,7 +385,10 @@ export const TR = {
   "Log out": "Çıkış yap",
   "Logout failed; you are still signed in. Try again.": "Çıkış yapılamadı; oturumunuz hâlâ açık. Tekrar deneyin.",
   // Tenant AI (LLM) consent state; the browser only shows it, the host CLI changes it
-  "AI features are off for this company. No content is sent to an AI service. A company administrator can ask CargoAI to turn them on.": "Bu şirket için yapay zekâ özellikleri kapalı. Hiçbir içerik bir yapay zekâ servisine gönderilmez. Şirket yöneticisi bunları açması için CargoAI'ye başvurabilir.",
+  "AI features are off for this company. No content is sent to an AI service. A company administrator can ask CargoAI to turn them on.": "Bu şirket için AI özellikleri kapalı. Hiçbir içerik bir AI servisine gönderilmez. Şirket yöneticisi bunların açılması için CargoAI'ye başvurabilir.",
+  "AI extraction is off. Add charge lines manually below.": "AI ile çıkarım kapalı. Masraf satırlarını aşağıdan elle ekleyin.",
+  "AI reading is off for this company. Add the lines by hand.": "Bu şirket için AI ile okuma kapalı. Satırları elle ekleyin.",
+  "AI is off. Use Edit column mapping.": "AI kapalı. Sütun eşlemeyi düzenle bölümünü kullanın.",
 } as const;
 
 /** Turkish labels for codes shown through `h()`; unknown codes fall back to the humanized code. */
@@ -428,5 +431,5 @@ export const TR_CODES: Record<string, string> = {
   TARIFF_LARGE_CHANGE: "tarifede büyük değişiklik", TARIFF_NO_ROWS: "tarifede satır yok",
   AMBIGUOUS_NUMBER_FORMAT: "belirsiz sayı biçimi", RATE_SCOPE_INCOMPLETE: "fiyat kapsamı eksik",
   // Tenant AI consent
-  LLM_DISABLED: "yapay zekâ kapalı",
+  LLM_DISABLED: "AI kapalı",
 };

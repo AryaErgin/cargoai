@@ -57,7 +57,7 @@ it("shows the banner in Turkish from the single dictionary",async()=>{
   localStorage.setItem("cargoai.operatorLanguage","tr");
   vi.stubGlobal("fetch",vi.fn(async()=>json({enabled:false,changed_at:null,consent_version:null})));
   renderState();
-  expect((await screen.findByRole("note")).textContent).toMatch(/^Bu şirket için yapay zekâ özellikleri kapalı\./);
+  expect((await screen.findByRole("note")).textContent).toMatch(/^Bu şirket için AI özellikleri kapalı\./);
 });
 
 it("waits while inactive and refetches on refresh",async()=>{

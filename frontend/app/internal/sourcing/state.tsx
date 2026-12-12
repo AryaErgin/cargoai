@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { OperatorModeDisabled, pageSize } from "../../../lib/internalSourcing";
 import { useT } from "../../../lib/i18n";
 import { LoginRequired } from "../../../lib/session";
+import { ApiError } from "../../../lib/pricing";
+import { useLlm } from "../LlmState";
 
 export const AccessDisabled = createContext<() => void>(() => {});
 export const human = (value: string) => value.toLowerCase().replaceAll("_", " ");
@@ -28,6 +30,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
 }
 export function useAction() {
   const disabled = useContext(AccessDisabled);
+  const llm = useLlm();
   const alive = useRef(true);
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -45,6 +48,8 @@ export function useAction() {
       if (failure instanceof LoginRequired) return;
       if (failure instanceof OperatorModeDisabled) disabled();
       else setError(failure instanceof Error ? failure : new Error("The action failed."));
+      // The server is authoritative: AI use was turned off, so reload the state and disable the AI buttons.
+      if (failure instanceof ApiError && failure.status === 409 && failure.code === "LLM_DISABLED") llm.refresh();
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);

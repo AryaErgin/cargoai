@@ -21,6 +21,7 @@ const diff={kind:"changed",total:1,summary:{added:0,removed:0,changed:1,unchange
 function stub(extra:(url:string,init?:RequestInit)=>Response|undefined=()=>undefined){
   const mock=vi.fn(async(url:string,init?:RequestInit)=>{
     const special=extra(url,init);if(special) return special;
+    if(url.endsWith("/internal/sourcing/settings/llm")) return json({enabled:true,changed_at:null,consent_version:"llm-consent-v1"});
     if(url.endsWith("/internal/inland-tariffs")) return json([family]);
     if(url.includes("/versions/v2/diff")) return json(diff);
     if(url.includes("/versions/v2?")) return json({...summary,rows:[row]});
@@ -188,4 +189,51 @@ it("shows the tariffs page in Turkish with the TR/EN switch",async()=>{
   fireEvent.click(btn("EN"));
   expect(screen.getByRole("heading",{name:"Inland haulage tariffs"})).toBeTruthy();
   localStorage.clear();
+});
+
+const BANNER="AI features are off for this company. No content is sent to an AI service. A company administrator can ask CargoAI to turn them on.";
+const unmappedDraft={...summary,rows_count:0,mapping_source:null,content_available:true,issues:[],
+  mapping:{sheets:[{sheet:"Fiyatlar",mapping:null,origin:null}]}};
+const llmOff=(url:string)=>url.endsWith("/settings/llm") ? json({enabled:false,changed_at:null,consent_version:null}) : undefined;
+
+it("disables the AI column proposal with a hint and shows the banner when AI is off, keeping the manual editor",async()=>{
+  const mock=stub(url=>llmOff(url) ?? (url.includes("/versions/v2?") ? json({...unmappedDraft,rows:[]}) : undefined));
+  render(<TariffsPage/>);
+  expect((await screen.findByText(BANNER)).getAttribute("role")).toBe("note");
+  fireEvent.click(await screen.findByRole("button",{name:"Draft 1"}));
+  const propose=await screen.findByRole("button",{name:"Propose column mapping (AI, needs acknowledgement)"}) as HTMLButtonElement;
+  expect(propose.disabled).toBe(true);
+  const hint=screen.getByText("AI is off. Use Edit column mapping.");
+  expect(propose.getAttribute("aria-describedby")).toBe(hint.id);
+  expect(screen.getByText("Edit column mapping")).toBeTruthy();
+  expect(mock.mock.calls.some(([u])=>u.endsWith("/map-columns"))).toBe(false);
+});
+
+it("shows the AI-off banner and hint in Turkish",async()=>{
+  localStorage.setItem("cargoai.operatorLanguage","tr");
+  stub(url=>llmOff(url) ?? (url.includes("/versions/v2?") ? json({...unmappedDraft,rows:[]}) : undefined));
+  render(<TariffsPage/>);
+  expect(await screen.findByText(/^Bu şirket için AI özellikleri kapalı\. Hiçbir içerik bir AI servisine gönderilmez\./)).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button",{name:"Taslak 1"}));
+  expect(await screen.findByText("AI kapalı. Sütun eşlemeyi düzenle bölümünü kullanın.")).toBeTruthy();
+  localStorage.clear();
+});
+
+it("refreshes the AI state after a 409 LLM_DISABLED so the proposal button becomes disabled",async()=>{
+  let enabled=true;
+  const mock=stub(url=>{
+    if(url.endsWith("/settings/llm")) return json({enabled,changed_at:null,consent_version:enabled ? "llm-consent-v1" : null});
+    if(url.endsWith("/map-columns")){enabled=false;return json({detail:{status:"LLM_DISABLED",error:"AI extraction is turned off",metadata:{}}},409);}
+    if(url.includes("/versions/v2?")) return json({...unmappedDraft,rows:[]});
+    return undefined;
+  });
+  render(<TariffsPage/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Draft 1"}));
+  const name="Propose column mapping (AI, needs acknowledgement)";
+  await waitFor(()=>expect(btn(name).disabled).toBe(false));
+  expect(screen.queryByText(BANNER)).toBeNull();
+  fireEvent.click(btn(name));
+  expect(await screen.findByText(BANNER)).toBeTruthy();
+  expect(btn(name).disabled).toBe(true);
+  expect(mock.mock.calls.filter(([u])=>u.endsWith("/settings/llm"))).toHaveLength(2);
 });
