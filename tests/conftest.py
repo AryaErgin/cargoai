@@ -14,8 +14,10 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from auth.llm_consent import CURRENT_VERSION, text_sha256
 from database.models import ChargeType, EquipmentType, Location, LocationGroup, LocationGroupMember, Supplier
 from database.repositories.customer_repository import create_customer
+from database.repositories.llm_consent_repository import record_change
 from database.repositories.rate_repository import create_rate, create_rate_charge, create_rate_sheet
 from database.repositories.supplier_repository import (create_lane_capability, create_supplier,
                                                        create_supplier_contact)
@@ -104,6 +106,12 @@ class SourcingWorld:
 
     def new_tenant(self, slug):
         return create_tenant(self.session, name=f"Tenant {slug}", slug=slug).id
+
+    def enable_llm(self, tenant_id):
+        """Record a CLI consent so mocked LLM paths run for a non-demo tenant (plan Q1); commits."""
+        record_change(self.session, tenant_id, enabled=True, channel="CLI", admin_name="Test Admin",
+                      consent_version=CURRENT_VERSION, consent_text_sha256=text_sha256(CURRENT_VERSION))
+        self.session.commit()
 
     def carrier(self, tenant_id, name, *, supplier_type="OCEAN_CARRIER", emails=("rates@example.com",),
                 capabilities=(), is_active=True, rfq_recipient=True, contact_active=True):

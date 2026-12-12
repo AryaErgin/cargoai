@@ -4,12 +4,16 @@ This module never calls an LLM. Callers charge one unit immediately before each 
 `sourcing.service.command` transaction: it locks the tenant row first, then the quote, like every other
 sourcing command. The daily count is read from the append-only `sourcing_events` audit, so every charged call
 is also auditable.
+
+It is also the single enforcement point of per-tenant LLM consent (plan Q1): after the tenant lock, a tenant
+whose effective consent is OFF gets `LlmDisabled` and no call is charged or made.
 """
 from datetime import datetime, time, timezone
 
 from sqlalchemy import func, select
 
 from database.models import SourcingEvent, Tenant
+from database.repositories import llm_consent_repository
 from sourcing.config import _bounded_int
 from sourcing.events import record_event
 from sourcing.exceptions import InvalidTransition
@@ -26,6 +30,16 @@ class LlmLimitReached(InvalidTransition):
 class LlmBudgetExhausted(LlmLimitReached):
     """The tenant's daily provider-call budget is used up."""
     code = "LLM_DAILY_BUDGET_EXHAUSTED"
+
+
+class LlmDisabled(LlmBudgetExhausted):
+    """LLM use is turned off for this tenant (no consent). Subclasses LlmBudgetExhausted so multi-page and
+    multi-sheet readers propagate it instead of turning it into a per-page ACK issue."""
+    code = "LLM_DISABLED"
+    http_status = 409
+
+
+LLM_DISABLED_MESSAGE = "AI extraction is turned off for this company; enter the details manually"
 
 
 def max_calls_per_document():
@@ -49,12 +63,15 @@ def calls_today(session, tenant_id, now=None):
 
 
 def charge_llm_call(session, tenant_id, purpose, channel, *, reserve_calls=1):
-    """Charge one provider call for today or raise LlmBudgetExhausted. Returns the calls left today.
+    """Charge one provider call for today or raise LlmDisabled / LlmBudgetExhausted. Returns the calls left today.
 
     `reserve_calls` > 1 refuses unless that many calls remain, so a two-step job (image transcription then
     extraction) does not spend the first call when the second could not run."""
     # Serialize concurrent charges of one tenant (already held inside a sourcing command).
     session.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
+    # Under the same lock the consent CLI takes: no call starts after an OFF commit.
+    if not llm_consent_repository.llm_enabled(session, tenant_id):
+        raise LlmDisabled(LLM_DISABLED_MESSAGE)
     limit, used = daily_calls_per_tenant(), calls_today(session, tenant_id)
     if used + reserve_calls > limit:
         raise LlmBudgetExhausted("The daily LLM budget for this tenant is used up; try again tomorrow",

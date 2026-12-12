@@ -1,0 +1,183 @@
+"""Q1: the per-tenant LLM gate (central guard in `charge_llm_call`; routes and /parse in later sections)."""
+import json
+from types import SimpleNamespace
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from auth.llm_consent import CURRENT_VERSION, text_sha256
+from conftest import FIXED_NOW
+from database.models import CarrierQuote, CarrierReplyDocument, SourcingEvent
+from database.repositories import llm_consent_repository as consent
+from evaluation.evaluate_carrier_documents import DATA
+from sourcing import documents, llm_budget
+from sourcing import inland_tariffs as inland
+from sourcing.document_extraction import parse_document
+from sourcing.inbound_files import inspect_file
+from sourcing.llm_budget import LlmBudgetExhausted, LlmDisabled
+from test_carrier_reply_extraction import offer, run  # noqa: F401 -- fixture
+from test_document_extraction import attached  # noqa: F401 -- fixture
+from test_inland_tariffs_b2 import MAPPING, MESSY, FakeMapper, factory as inland_factory, upload
+from test_inland_tariffs_b1 import xlsx
+from test_review_hardening import _Mapper, _sheet
+from test_should_fix_group import _text_pdf
+
+REFERENCE = {name: json.loads((DATA / "recorded" / f"{name}.json").read_text())
+             for name in ("chat-image", "paper-offer")}
+
+
+def set_llm(session, tenant_id, enabled):
+    consent.record_change(session, tenant_id, enabled=enabled, channel="CLI", admin_name="Test Admin",
+                          consent_version=CURRENT_VERSION, consent_text_sha256=text_sha256(CURRENT_VERSION))
+    session.commit()
+
+
+def budget_events(session, tenant_id):
+    session.expire_all()
+    return session.scalars(select(SourcingEvent).where(SourcingEvent.tenant_id == tenant_id,
+                                                       SourcingEvent.entity_type == llm_budget.ENTITY)).all()
+
+
+def tripwire(calls, name, result=None):
+    def call(*args, **kwargs):
+        calls.append(name)
+        return result
+    return call
+
+
+# --- central gate ---------------------------------------------------------------------------------------------
+
+def test_llm_disabled_is_a_409_budget_refusal():
+    error = LlmDisabled("off")
+    assert isinstance(error, LlmBudgetExhausted) and isinstance(error, llm_budget.LlmLimitReached)
+    assert error.code == "LLM_DISABLED" and error.http_status == 409
+
+
+def test_charge_refuses_an_off_tenant_before_recording(sourcing_world):
+    w = sourcing_world
+    tenant = w.new_tenant("llm-off")
+    w.session.commit()
+    with pytest.raises(LlmDisabled):
+        llm_budget.charge_llm_call(w.session, tenant, "SPOT_PARSE", "API")
+    assert budget_events(w.session, tenant) == []
+    w.enable_llm(tenant)
+    llm_budget.charge_llm_call(w.session, tenant, "SPOT_PARSE", "API")
+    assert [e.details["purpose"] for e in budget_events(w.session, tenant)] == ["SPOT_PARSE"]
+    set_llm(w.session, tenant, False)
+    with pytest.raises(LlmDisabled):
+        llm_budget.charge_llm_call(w.session, tenant, "SPOT_PARSE", "API")
+    assert len(budget_events(w.session, tenant)) == 1
+
+
+def test_gate_runs_after_the_tenant_lock(sourcing_world, monkeypatch):
+    w = sourcing_world
+    order = []
+    original_execute = w.session.execute
+
+    def execute(statement, *args, **kwargs):
+        if getattr(statement, "_for_update_arg", None) is not None:
+            order.append("lock")
+        return original_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(w.session, "execute", execute)
+    monkeypatch.setattr(consent, "llm_enabled", lambda session, tenant: order.append("gate") or False)
+    with pytest.raises(LlmDisabled):
+        llm_budget.charge_llm_call(w.session, w.tenant_id, "SPOT_PARSE", "API")
+    assert order == ["lock", "gate"]
+
+
+def test_daily_budget_is_checked_only_for_on_tenants(sourcing_world, monkeypatch):
+    w = sourcing_world
+    monkeypatch.setenv("CARGOAI_LLM_DAILY_CALLS_PER_TENANT", "1")
+    llm_budget.charge_llm_call(w.session, w.tenant_id, "SPOT_PARSE", "API")
+    with pytest.raises(LlmBudgetExhausted) as error:
+        llm_budget.charge_llm_call(w.session, w.tenant_id, "SPOT_PARSE", "API")
+    assert error.value.code == "LLM_DAILY_BUDGET_EXHAUSTED"
+    set_llm(w.session, w.tenant_id, False)
+    with pytest.raises(LlmDisabled):
+        llm_budget.charge_llm_call(w.session, w.tenant_id, "SPOT_PARSE", "API")
+
+
+def test_reply_extraction_on_an_off_tenant(offer):
+    set_llm(offer.session, offer.tenant, False)
+    with pytest.raises(LlmDisabled) as error:
+        run(offer, lambda _: pytest.fail("the provider must not be called"))
+    assert error.value.http_status == 409
+    offer.session.expire_all()
+    quote = offer.session.get(CarrierQuote, offer.id)
+    assert quote.extraction_attempts == 0 and quote.status == "PENDING_EXTRACTION"
+    assert budget_events(offer.session, offer.tenant) == []
+
+
+def _store(a, name, content):
+    quote = a.session.get(CarrierQuote, a.quote)
+    documents.store_files(a.session, a.tenant, quote.reply_message_id, [(name, content, inspect_file(content))])
+    doc = next(d for d in documents.documents_for(a.session, a.tenant, quote.reply_message_id)
+               if d.original_filename == name)
+    a.session.commit()
+    return doc.id
+
+
+@pytest.mark.parametrize("kind", ["PDF", "IMAGE", "XLSX"])
+def test_document_parse_on_an_off_tenant(attached, kind):
+    a = attached
+    if kind == "PDF":
+        doc_id = a.docs["paper-offer.pdf"]
+    elif kind == "IMAGE":
+        doc_id = a.docs["chat-image.png"]
+    else:  # unknown headers: only the (LLM) mapper could read it
+        doc_id = _store(a, "messy.xlsx", _sheet(["Embark", "Disembark", "Small box", "Big tall box", "Denom"]))
+    set_llm(a.session, a.tenant, False)
+    calls = []
+    mapper = _Mapper("D")
+    mapper.map_columns = tripwire(calls, "map", mapper.mapping)
+    with pytest.raises(LlmDisabled) as error:
+        parse_document(a.factory, a.tenant, doc_id, pii_confirmed=True, now=FIXED_NOW,
+                       extractor=SimpleNamespace(model="fixture", extract=tripwire(calls, "extract")),
+                       transcriber=SimpleNamespace(transcribe=tripwire(calls, "transcribe")), mapper=mapper)
+    assert error.value.http_status == 409 and calls == []
+    a.session.expire_all()
+    assert a.session.get(CarrierReplyDocument, doc_id).parse_status == "PENDING"
+    assert a.session.get(CarrierQuote, a.quote).extraction_attempts == 0
+    assert budget_events(a.session, a.tenant) == []
+
+
+def test_xlsx_with_known_headers_needs_no_consent(attached):
+    a = attached
+    set_llm(a.session, a.tenant, False)
+    calls = []
+    result = parse_document(a.factory, a.tenant, a.docs["ocean-tariff.xlsx"], now=FIXED_NOW, mapper=None,
+                            extractor=SimpleNamespace(model="fixture", extract=tripwire(calls, "extract")))
+    assert result["parse_status"] == "PARSED" and calls == []
+
+
+def test_off_committed_between_pdf_pages_stops_the_second_call(attached):
+    a = attached
+    doc_id = _store(a, "two-pages.pdf", _text_pdf(2))
+    calls = []
+
+    def extract(item):
+        calls.append(item.reply_text)
+        with Session(a.session.get_bind()) as other:  # the host CLI turns LLM use off meanwhile
+            set_llm(other, a.tenant, False)
+        return REFERENCE["paper-offer"]["extraction"]
+
+    with pytest.raises(LlmDisabled) as error:
+        parse_document(a.factory, a.tenant, doc_id, now=FIXED_NOW,
+                       extractor=SimpleNamespace(model="fixture", extract=extract))
+    assert error.value.http_status == 409 and len(calls) == 1 and "Page 1" in calls[0]
+    a.session.expire_all()
+    assert a.session.get(CarrierReplyDocument, doc_id).parse_status == "PENDING"
+    assert len(budget_events(a.session, a.tenant)) == 1
+
+
+def test_inland_column_mapping_on_an_off_tenant(sourcing_world, sourcing_engine):
+    w = sourcing_world
+    version = upload(w, xlsx(MESSY, ("Gebze", "Ambarlı", "1.000,00", "x")))
+    set_llm(w.session, w.tenant_id, False)
+    mapper = FakeMapper(MAPPING)
+    with pytest.raises(LlmDisabled):
+        inland.map_columns(inland_factory(w, sourcing_engine), w.tenant_id, UUID(version["version_id"]), mapper=mapper)
+    assert mapper.calls == [] and budget_events(w.session, w.tenant_id) == []
