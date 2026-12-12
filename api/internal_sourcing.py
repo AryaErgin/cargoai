@@ -5,8 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.access import internal_operator_access
+from api.llm_access import DisabledProvider, llm_allowed, require_llm
 from auth.config import password_login_enabled
 from database.models import Tenant
+from database.repositories import llm_consent_repository
 from database.session import get_engine, session_scope, tenant_session_factory
 from sourcing import config, operator_views, replies, service
 from sourcing.exceptions import SourcingError
@@ -159,12 +161,27 @@ def quote(quote_id: UUID, tenant_id: UUID = operator):
     return execute(operator_views.quote_detail, tenant_id, quote_id)
 
 
-def get_extractor():
+def get_extractor(allowed: bool = Depends(llm_allowed)):
+    if not allowed:
+        return DisabledProvider()
     from app.carrier_reply_parser import OpenAICarrierReplyExtractor
     return OpenAICarrierReplyExtractor()
 
 
-@router.post("/quotes/{quote_id}/extract")
+def _llm_settings(session, tenant_id):
+    state = llm_consent_repository.current_state(session, tenant_id)
+    changed = state["changed_at"]
+    return {"enabled": state["enabled"], "changed_at": changed.isoformat() if changed else None,
+            "consent_version": state["consent_version"]}
+
+
+@router.get("/settings/llm")
+def llm_settings(tenant_id: UUID = operator):
+    """Read-only LLM state for the browser; never the admin name, title, evidence or reason."""
+    return execute(_llm_settings, tenant_id)
+
+
+@router.post("/quotes/{quote_id}/extract", dependencies=[Depends(require_llm)])
 def extract(quote_id: UUID, body: Extract = Extract(), tenant_id: UUID = operator, extractor=Depends(get_extractor)):
     from sourcing.extraction import run_extraction
     execute(operator_views.quote_detail, tenant_id, quote_id)

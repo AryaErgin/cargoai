@@ -7,6 +7,7 @@ from pydantic import Field
 from api import internal_sourcing as internal
 from api.internal_sourcing import Payload, bounded_body, execute, get_extractor, operator
 from api.access import internal_operator_access
+from api.llm_access import DisabledProvider, llm_allowed
 from database.session import tenant_session_factory
 from sourcing import documents, provenance, replies
 from sourcing.exceptions import SourcingError
@@ -39,12 +40,16 @@ async def image_upload(request: Request, carrier_rfq_id: UUID | None = None, ten
     return execute(replies.ingest_image, tenant_id, raw, carrier_rfq_id=carrier_rfq_id, channel="API")
 
 
-def get_mapper():
+def get_mapper(allowed: bool = Depends(llm_allowed)):
+    if not allowed:
+        return None  # XLSX stays deterministic: known headers or saved mappings only
     from app.tariff_column_mapper import OpenAITariffColumnMapper
     return OpenAITariffColumnMapper()
 
 
-def get_transcriber():
+def get_transcriber(allowed: bool = Depends(llm_allowed)):
+    if not allowed:
+        return DisabledProvider()
     from app.image_transcriber import OpenAIImageTranscriber
     return OpenAIImageTranscriber()
 

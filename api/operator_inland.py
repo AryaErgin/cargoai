@@ -11,6 +11,7 @@ from pydantic import Field
 
 from api import internal_sourcing as internal
 from api.access import internal_operator_access
+from api.llm_access import DisabledProvider, llm_allowed, require_llm
 from api.internal_sourcing import Payload, Reason, bounded_body, execute, operator, page_offset, page_size
 from database.session import tenant_session_factory
 from sourcing import inland_tariffs, service_fees
@@ -95,12 +96,14 @@ def diff(version_id: UUID, kind: Literal["changed", "added", "removed"] = "chang
     return execute(inland_tariffs.version_diff, tenant_id, version_id, kind=kind, offset=offset, limit=limit)
 
 
-def get_haulage_mapper():
+def get_haulage_mapper(allowed: bool = Depends(llm_allowed)):
+    if not allowed:
+        return DisabledProvider()
     from app.haulage_column_mapper import OpenAIHaulageColumnMapper
     return OpenAIHaulageColumnMapper()
 
 
-@router.post(TARIFFS + "/versions/{version_id}/map-columns")
+@router.post(TARIFFS + "/versions/{version_id}/map-columns", dependencies=[Depends(require_llm)])
 def map_columns(version_id: UUID, tenant_id: UUID = operator, mapper=Depends(get_haulage_mapper)):
     execute(inland_tariffs.version_detail, tenant_id, version_id, limit=1)  # demo-tenant gate and 404 first
     try:
