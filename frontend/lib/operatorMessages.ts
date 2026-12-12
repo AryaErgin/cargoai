@@ -384,6 +384,8 @@ export const TR = {
   "Accounts are created by your administrator. There is no self-registration.": "Hesapları yöneticiniz oluşturur. Kendi kendine kayıt yoktur.",
   "Log out": "Çıkış yap",
   "Logout failed; you are still signed in. Try again.": "Çıkış yapılamadı; oturumunuz hâlâ açık. Tekrar deneyin.",
+  // Tenant AI (LLM) consent state; the browser only shows it, the host CLI changes it
+  "AI features are off for this company. No content is sent to an AI service. A company administrator can ask CargoAI to turn them on.": "Bu şirket için yapay zekâ özellikleri kapalı. Hiçbir içerik bir yapay zekâ servisine gönderilmez. Şirket yöneticisi bunları açması için CargoAI'ye başvurabilir.",
 } as const;
 
 /** Turkish labels for codes shown through `h()`; unknown codes fall back to the humanized code. */
@@ -425,4 +427,6 @@ export const TR_CODES: Record<string, string> = {
   PER_TRIP_ONE_CONTAINER_PER_TRUCK: "sefer başı: araç başına bir konteyner varsayıldı",
   TARIFF_LARGE_CHANGE: "tarifede büyük değişiklik", TARIFF_NO_ROWS: "tarifede satır yok",
   AMBIGUOUS_NUMBER_FORMAT: "belirsiz sayı biçimi", RATE_SCOPE_INCOMPLETE: "fiyat kapsamı eksik",
+  // Tenant AI consent
+  LLM_DISABLED: "yapay zekâ kapalı",
 };

@@ -2,6 +2,9 @@ export type ParserKind = "spot" | "tender";
 
 export const MAX_INPUT_LENGTH = 20_000;
 
+export const LLM_DISABLED_MESSAGE =
+  "AI extraction is turned off for this company. Enter the shipment details manually.";
+
 type ParserResponse = {
   result?: unknown;
   detail?: unknown;
@@ -35,6 +38,8 @@ export async function requestExtraction(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
       cache: "no-store",
+      // A pilot session cookie identifies the tenant whose AI consent the server checks; the local demo sets none.
+      credentials: "include",
     });
   } catch {
     throw new Error("Could not reach the API. Check that FastAPI is running.");
@@ -48,6 +53,9 @@ export async function requestExtraction(
   }
 
   if (!response.ok) {
+    if (response.status === 409 && isRecord(payload.detail) && payload.detail.status === "LLM_DISABLED") {
+      throw new Error(LLM_DISABLED_MESSAGE);
+    }
     if (typeof payload.detail === "string" && payload.detail.trim()) {
       throw new Error(payload.detail);
     }

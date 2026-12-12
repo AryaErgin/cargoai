@@ -109,7 +109,10 @@ describe("CargoAI public alpha page", () => {
     expect(screen.getAllByText("Not provided").length).toBeGreaterThan(0);
     expect(fetcher).toHaveBeenCalledWith(
       "http://api.example/parse/tender",
-      expect.objectContaining({ body: JSON.stringify({ text: "Hamburg to Oslo, 2 x 40HC" }) }),
+      expect.objectContaining({
+        body: JSON.stringify({ text: "Hamburg to Oslo, 2 x 40HC" }),
+        credentials: "include",
+      }),
     );
   });
 

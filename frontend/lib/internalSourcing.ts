@@ -95,6 +95,9 @@ export type Source = ReturnType<typeof parseSource>;
 export type Offer = ReturnType<typeof offer>;
 export type CustomerDraft = ReturnType<typeof parseCustomerDraft>;
 export type ReplyDocument = ReturnType<typeof documentShape>;
+/** Read-only tenant LLM state. Only these three fields are kept; anything else in the response is dropped. */
+export const parseLlmSettings = shape({enabled: bool, changed_at: textOrNull, consent_version: textOrNull});
+export type LlmSettings = ReturnType<typeof parseLlmSettings>;
 
 const d2dStatus = choice(["PRICED","MISSING","EXCLUDED","OUT_OF_SCOPE"]);
 const d2dCandidate = shape({row_id: id, family: str, version_no: integer, place_text: str, weight_max_kg: nullable(str),
@@ -149,6 +152,7 @@ async function fileBlob(path: string, contentType: string, signal?: AbortSignal)
   return response.blob();
 }
 export const operator = {
+  llmSettings: (signal?: AbortSignal) => get("/settings/llm", parseLlmSettings, signal),
   chat: (text: string, rfq: string) => post("/replies/chat", {text, ...(rfq ? {carrier_rfq_id:rfq} : {})}, parseReceipt),
   image: async (file: File, rfq: string) => {
     const response = await request("/replies/image" + (rfq ? "?" + new URLSearchParams({carrier_rfq_id:rfq}) : ""),

@@ -35,6 +35,7 @@ describe("requestExtraction", () => {
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ text }),
+        credentials: "include",
       }),
     );
   });
@@ -66,6 +67,27 @@ describe("requestExtraction", () => {
     await expect(requestExtraction("tender", "RFQ", fetcher)).rejects.toThrow(
       "Parser unavailable",
     );
+  });
+
+  it("explains a 409 LLM_DISABLED instead of showing the raw backend detail", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        { detail: { status: "LLM_DISABLED", error: "AI extraction is turned off", metadata: {} } },
+        409,
+      ),
+    );
+
+    await expect(requestExtraction("spot", "RFQ", fetcher)).rejects.toThrow(
+      "AI extraction is turned off for this company. Enter the shipment details manually.",
+    );
+  });
+
+  it("does not label other 409 errors as LLM_DISABLED", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ detail: { status: "LLM_DAILY_BUDGET_EXHAUSTED", error: "Budget used" } }, 409),
+    );
+
+    await expect(requestExtraction("tender", "RFQ", fetcher)).rejects.toThrow("HTTP 409");
   });
 
   it("reports when the API cannot be reached", async () => {

@@ -1,6 +1,6 @@
 import { apiBaseUrl, ApiError } from "./pricing";
 
-/** Pilot login client. Only /auth and /internal fetches send cookies; customer-facing pricing is unchanged. */
+/** Pilot login client. Only /auth, /internal and /parse fetches send cookies; customer-facing pricing is unchanged. */
 export type SessionUser = {email: string; role: string; tenant_name: string};
 export type Session = {mode: "local"; user: null} | {mode: "password"; user: SessionUser; idle_expires_at: string; expires_at: string};
 
