@@ -173,3 +173,19 @@ it("asks the operator to confirm an unconfirmed AI proposal before saving it as 
   expect(await within(form).findByText("Column mapping saved; 4 rows read.")).toBeTruthy();
   expect(mock.mock.calls.filter(([u])=>u.endsWith("/versions/v2/mapping")).length).toBe(1);
 });
+
+it("shows the tariffs page in Turkish with the TR/EN switch",async()=>{
+  localStorage.setItem("cargoai.operatorLanguage","tr");
+  stub();
+  render(<TariffsPage/>);
+  await screen.findByRole("button",{name:"Taslak 1"});
+  expect(screen.getByRole("heading",{name:"Kara nakliye tarifeleri"})).toBeTruthy();
+  expect(screen.getByRole("heading",{name:"Tarife aileleri"})).toBeTruthy();
+  expect(screen.getByRole("heading",{name:"İhracat gümrükleme ücreti"})).toBeTruthy();
+  expect(screen.getByText("ön taşıma")).toBeTruthy();
+  fireEvent.click(btn("Taslak 1"));
+  expect(await screen.findByText(/Sürüm 2 · taslak/)).toBeTruthy();
+  fireEvent.click(btn("EN"));
+  expect(screen.getByRole("heading",{name:"Inland haulage tariffs"})).toBeTruthy();
+  localStorage.clear();
+});

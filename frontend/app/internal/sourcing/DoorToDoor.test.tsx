@@ -2,6 +2,7 @@
 import {cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {afterEach,expect,it,vi} from "vitest";
 import DoorToDoor from "./DoorToDoor";
+import {LanguageProvider} from "../../../lib/i18n";
 
 const json=(d:unknown,status=200)=>new Response(JSON.stringify(d),{status});
 const btn=(name:string)=>screen.getByRole("button",{name}) as HTMLButtonElement;
@@ -91,4 +92,18 @@ it("offers a reset when a preview with choices fails",async()=>{
   fireEvent.click(btn("Reset choices"));
   await screen.findByText("Missing");
   expect(JSON.parse(mock.mock.calls.at(-1)![1]!.body as string)).toEqual({overrides:{},excluded:[]});
+});
+
+it("renders the door-to-door panel in Turkish inside the operator language provider",async()=>{
+  localStorage.setItem("cargoai.operatorLanguage","tr");
+  vi.stubGlobal("fetch",vi.fn(async()=>json(ambiguous)));
+  render(<LanguageProvider><DoorToDoor requestId="r1"/></LanguageProvider>);
+  expect(await screen.findByText("Eksik")).toBeTruthy();
+  expect(screen.getByRole("heading",{name:"Kapıdan kapıya teklif"})).toBeTruthy();
+  expect(screen.getByText("En ucuz")).toBeTruthy();
+  expect(screen.getByText("Kapsam dışı")).toBeTruthy();
+  expect(screen.getByRole("list",{name:"ön taşıma için tarife satırları"})).toBeTruthy();
+  expect(screen.getAllByRole("button",{name:/^Tarife satırını seç Trucker/}).length).toBe(2);
+  expect(screen.getByText(/Kabul ediyorum: nakliye yeri belirsiz/)).toBeTruthy();
+  localStorage.clear();
 });

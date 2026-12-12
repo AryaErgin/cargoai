@@ -25,7 +25,9 @@ it("closes operator controls on the first 403 without further requests",async()=
   render(<OperatorWorkspace/>);
   expect(await screen.findByText("Operator mode is disabled")).toBeTruthy();
   expect(screen.getByText("Internal operator mode - shows carrier data and buy prices")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();expect(fetcher).toHaveBeenCalledTimes(1);
+  // Only the screen language switch remains; no operator control is rendered.
+  expect(screen.queryAllByRole("button").filter(b => !b.closest('[aria-label="Screen language"]'))).toHaveLength(0);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 it("posts the selected RFQ and ignores an older reply detail",async()=>{
   let finish!:(r:Response)=>void;
@@ -74,4 +76,17 @@ it("shows the rejected RFQ edit and offers .eml only after approval",async()=>{
   fireEvent.change(screen.getByLabelText("RFQ subject"),{target:{value:"Offer"}});fireEvent.click(btn("Save draft"));
   expect(await screen.findByText(/Keep the reference code/)).toBeTruthy();
   rerender(<DraftEditor key="approved" rfq={{...r,status:"APPROVED"}} refresh={()=>{}}/>);expect(btn("Download .eml")).toBeTruthy();
+});
+
+it("shows the operator workspace in Turkish when chosen and keeps logistics abbreviations",async()=>{
+  localStorage.setItem("cargoai.operatorLanguage","tr");
+  const fetcher=vi.fn(async()=>json({},403));vi.stubGlobal("fetch",fetcher);
+  render(<OperatorWorkspace/>);
+  expect(await screen.findByText("Operatör modu kapalı")).toBeTruthy();
+  expect(screen.getByRole("heading",{name:"Taşıyıcı tedariki"})).toBeTruthy();
+  expect(screen.getByText("Dahili operatör modu - taşıyıcı verilerini ve alış fiyatlarını gösterir")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"EN"}));
+  expect(screen.getByText("Operator mode is disabled")).toBeTruthy();
+  expect(localStorage.getItem("cargoai.operatorLanguage")).toBe("en");
+  localStorage.clear();
 });

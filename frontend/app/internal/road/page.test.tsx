@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import {cleanup, fireEvent, render, screen, within} from "@testing-library/react";
-import {afterEach, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import RoadWorkspace from "./page";
 
-afterEach(() => {cleanup(); vi.unstubAllGlobals();});
+afterEach(() => {cleanup(); vi.unstubAllGlobals(); localStorage.clear();});
+// The road screen was Turkish-only before the TR/EN switch; these tests keep checking the Turkish screen.
+beforeEach(() => localStorage.setItem("cargoai.operatorLanguage", "tr"));
 
 it("keeps the form closed when operator access is disabled", async () => {
   const fetcher = vi.fn(async () => new Response("{}", {status: 403}));
@@ -46,4 +48,17 @@ it("previews reviewed LTL dimensions and clears the draft when the operator edit
   change(screen.getByLabelText("Kap adedi"), "2");
   expect(screen.queryByText("3 pallets")).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("shows the road screen in English when English is chosen, with FTL/LTL unchanged", async () => {
+  localStorage.setItem("cargoai.operatorLanguage", "en");
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({countries: ["TR", "DE"]})));
+  render(<RoadWorkspace/>);
+  const mode = await screen.findByLabelText("Transport type");
+  expect(within(mode).getByRole("option", {name: "FTL · Full truck"})).toBeTruthy();
+  expect(within(mode).getByRole("option", {name: "LTL · Part load"})).toBeTruthy();
+  expect(screen.getByRole("heading", {name: "Road freight request"})).toBeTruthy();
+  expect(within(screen.getByRole("group", {name: "Loading place"})).getByLabelText("City")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "TR"}));
+  expect(await screen.findByLabelText("Taşıma türü")).toBeTruthy();
 });

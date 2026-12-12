@@ -3,21 +3,24 @@
 import { FormEvent, useEffect, useState } from "react";
 import { apiBaseUrl, errorFromResponse } from "../../../lib/pricing";
 import "../sourcing/operator.css";
+import { LanguageProvider, LanguageSwitch, useT, type Message } from "../../../lib/i18n";
 
 type Preview = {subject: string; body: string; language: "tr" | "en"; mode: "FTL" | "LTL"};
-const names = new Intl.DisplayNames(["tr"], {type: "region"});
 
-function Place({prefix, label, countries}: {prefix: string; label: string; countries: string[]}) {
-  return <fieldset><legend>{label}</legend>
-    <label>Ülke<select name={prefix + "_country"} defaultValue={prefix === "origin" ? "TR" : ""} required>
-      <option value="">Seçiniz</option>{countries.map(code => <option key={code} value={code}>{names.of(code)} ({code})</option>)}
+function Place({prefix, label, countries}: {prefix: string; label: Message; countries: string[]}) {
+  const {t, language} = useT();
+  const names = new Intl.DisplayNames([language], {type: "region"});
+  return <fieldset><legend>{t(label)}</legend>
+    <label>{t("Country")}<select name={prefix + "_country"} defaultValue={prefix === "origin" ? "TR" : ""} required>
+      <option value="">{t("Select")}</option>{countries.map(code => <option key={code} value={code}>{names.of(code)} ({code})</option>)}
     </select></label>
-    <label>Şehir<input required maxLength={120} name={prefix + "_city"}/></label>
-    <label>Posta kodu (isteğe bağlı)<input maxLength={20} name={prefix + "_postal"}/></label>
+    <label>{t("City")}<input required maxLength={120} name={prefix + "_city"}/></label>
+    <label>{t("Postal code (optional)")}<input maxLength={20} name={prefix + "_postal"}/></label>
   </fieldset>;
 }
 
-export default function RoadWorkspace() {
+function Road() {
+  const {t} = useT();
   const [countries, setCountries] = useState<string[]>([]);
   const [mode, setMode] = useState<"FTL" | "LTL">("FTL");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -35,7 +38,7 @@ export default function RoadWorkspace() {
         const data = await response.json();
         if (!response.ok) throw errorFromResponse(response.status, data);
         setCountries(data.countries);
-      } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Ülkeler yüklenemedi."); }
+      } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : t("Countries could not be loaded.")); }
     }
     void options();
     return () => controller.abort();
@@ -63,7 +66,7 @@ export default function RoadWorkspace() {
       const data = await response.json();
       if (!response.ok) throw errorFromResponse(response.status, data);
       setPreview(data);
-    } catch (e) { setError(e instanceof Error ? e.message : "Taslak oluşturulamadı."); }
+    } catch (e) { setError(e instanceof Error ? e.message : t("The draft could not be created.")); }
     finally { setBusy(false); }
   }
 
@@ -71,46 +74,52 @@ export default function RoadWorkspace() {
     if (!preview) return;
     try {
       await navigator.clipboard.writeText(preview.subject + "\n\n" + preview.body);
-      setCopyState("Taslak kopyalandı.");
-    } catch { setCopyState("Taslağı seçip kopyalayabilirsiniz."); }
+      setCopyState(t("Draft copied."));
+    } catch { setCopyState(t("Select the draft and copy it.")); }
   }
 
-  return <main className="op-workspace"><div className="op-column">
-    <a href="/internal/sourcing">← Operatör ekranı</a><h1>Karayolu taşıma talebi</h1>
-    {disabled && <p role="alert">Bu ekran için yerel demo operatör erişimi gerekir.</p>}
+  return <main className="op-workspace"><header className="site-header">
+    <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">C</span>CargoAI</a><LanguageSwitch/></header>
+    <div className="op-column">
+    <a href="/internal/sourcing">← {t("Operator workspace")}</a><h1>{t("Road freight request")}</h1>
+    {disabled && <p role="alert">{t("This screen needs local demo operator access.")}</p>}
     {error && <p role="alert">{error}</p>}
-    {!disabled && !error && !countries.length && <p role="status">Yükleniyor…</p>}
+    {!disabled && !error && !countries.length && <p role="status">{t("Loading…")}</p>}
     {!disabled && countries.length > 0 && <form className="op-card" onSubmit={review}
       onChange={() => {setPreview(null); setCopyState(""); setError("");}}>
-      <fieldset disabled={busy}><legend>Türkiye–Avrupa</legend>
+      <fieldset disabled={busy}><legend>{t("Türkiye–Europe")}</legend>
       <div className="op-grid">
-        <label>Taşıma türü<select value={mode} onChange={e => setMode(e.target.value as "FTL" | "LTL")}>
-          <option value="FTL">FTL · Komple araç</option><option value="LTL">LTL · Parsiyel yük</option>
+        <label>{t("Transport type")}<select value={mode} onChange={e => setMode(e.target.value as "FTL" | "LTL")}>
+          <option value="FTL">FTL · {t("Full truck")}</option><option value="LTL">LTL · {t("Part load")}</option>
         </select></label>
-        <label>Taslak dili<select name="language"><option value="tr">Türkçe</option><option value="en">English</option></select></label>
-        <Place prefix="origin" label="Yükleme yeri" countries={countries}/>
-        <Place prefix="destination" label="Teslim yeri" countries={countries}/>
-        <label>Yükleme tarihi<input name="pickup_date" type="date" required/></label>
-        <label>Son teslim tarihi (isteğe bağlı)<input name="delivery_by" type="date"/></label>
+        <label>{t("Draft language")}<select name="language"><option value="tr">Türkçe</option><option value="en">English</option></select></label>
+        <Place prefix="origin" label="Loading place" countries={countries}/>
+        <Place prefix="destination" label="Delivery place" countries={countries}/>
+        <label>{t("Loading date")}<input name="pickup_date" type="date" required/></label>
+        <label>{t("Latest delivery date (optional)")}<input name="delivery_by" type="date"/></label>
       </div>
-      <label>Yük açıklaması<input name="commodity" required maxLength={500}/></label>
-      <label>Toplam brüt ağırlık (kg)<input name="gross_weight_kg" type="number" min="0.000001" step="0.000001" required/></label>
+      <label>{t("Cargo description")}<input name="commodity" required maxLength={500}/></label>
+      <label>{t("Total gross weight (kg)")}<input name="gross_weight_kg" type="number" min="0.000001" step="0.000001" required/></label>
       {mode === "FTL" ? <div key="ftl" className="op-grid">
-        <label>Araç tipi<input name="vehicle_type" maxLength={120} required/></label>
-        <label>Araç sayısı<input name="vehicle_count" type="number" min="1" max="1000000" step="1" required defaultValue="1"/></label>
+        <label>{t("Vehicle type")}<input name="vehicle_type" maxLength={120} required/></label>
+        <label>{t("Number of vehicles")}<input name="vehicle_count" type="number" min="1" max="1000000" step="1" required defaultValue="1"/></label>
       </div> : <div key="ltl" className="op-grid">
-        <label>Ambalaj türü<input name="package_type" maxLength={120} required/></label>
-        <label>Kap adedi<input name="package_count" type="number" min="1" max="1000000" step="1" required/></label>
-        <label>Hacim (m³, isteğe bağlı)<input name="volume_m3" type="number" min="0.000001" step="0.000001"/></label>
-        <label>Yükleme metresi (isteğe bağlı)<input name="loading_meters" type="number" min="0.000001" step="0.000001"/></label>
+        <label>{t("Package type")}<input name="package_type" maxLength={120} required/></label>
+        <label>{t("Number of packages")}<input name="package_count" type="number" min="1" max="1000000" step="1" required/></label>
+        <label>{t("Volume (m³, optional)")}<input name="volume_m3" type="number" min="0.000001" step="0.000001"/></label>
+        <label>{t("Loading meters (optional)")}<input name="loading_meters" type="number" min="0.000001" step="0.000001"/></label>
       </div>}
-      <button className="op-primary" type="submit">{busy ? "Hazırlanıyor…" : "Taşıyıcı taslağını incele"}</button>
+      <button className="op-primary" type="submit">{busy ? t("Preparing…") : t("Review the carrier draft")}</button>
       </fieldset>
     </form>}
-    {!disabled && preview && <section className="op-card" aria-label="Taşıyıcı taslağı">
-      <h2>Taşıyıcı talep taslağı</h2><div lang={preview.language}><h3>{preview.subject}</h3>
+    {!disabled && preview && <section className="op-card" aria-label={t("Carrier draft")}>
+      <h2>{t("Carrier request draft")}</h2><div lang={preview.language}><h3>{preview.subject}</h3>
       <pre className="op-source">{preview.body}</pre></div><div className="op-actions">
-      <button type="button" onClick={() => void copy()}>Taslağı kopyala</button><span role="status">{copyState}</span></div>
+      <button type="button" onClick={() => void copy()}>{t("Copy the draft")}</button><span role="status">{copyState}</span></div>
     </section>}
   </div></main>;
+}
+
+export default function RoadWorkspace() {
+  return <LanguageProvider><Road/></LanguageProvider>;
 }

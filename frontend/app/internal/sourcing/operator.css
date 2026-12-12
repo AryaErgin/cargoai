@@ -40,3 +40,5 @@
 .op-badge-missing { background: #fdecea; }
 .op-badge-excluded, .op-badge-out_of_scope { background: #eeeeee; }
 .op-badge-ok { background: #e3f4e6; }
+.op-language { margin-left: auto; display: flex; gap: 0.25rem; }
+.op-language button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }

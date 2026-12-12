@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { OperatorModeDisabled, pageSize } from "../../../lib/internalSourcing";
+import { useT } from "../../../lib/i18n";
 
 export const AccessDisabled = createContext<() => void>(() => {});
 export const human = (value: string) => value.toLowerCase().replaceAll("_", " ");
@@ -49,9 +50,10 @@ export function useAction() {
   return {run, busy, error};
 }
 export function Pager({offset, size, change}: {offset: number; size: number; change: (offset: number) => void}) {
-  return offset || size >= pageSize ? <div className="op-actions" aria-label="Pagination">
-    <button disabled={!offset} onClick={() => change(Math.max(0, offset-pageSize))}>Previous page</button>
-    <button disabled={size < pageSize} onClick={() => change(offset+pageSize)}>Next page</button>
+  const {t} = useT();
+  return offset || size >= pageSize ? <div className="op-actions" aria-label={t("Pagination")}>
+    <button disabled={!offset} onClick={() => change(Math.max(0, offset-pageSize))}>{t("Previous page")}</button>
+    <button disabled={size < pageSize} onClick={() => change(offset+pageSize)}>{t("Next page")}</button>
   </div> : null;
 }
 export function Notice({error}: {error?: string | Error | null}) {
