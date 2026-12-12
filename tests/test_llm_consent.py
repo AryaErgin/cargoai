@@ -1,5 +1,7 @@
 """Q1: per-tenant LLM consent (model, migration 0015, repository, seed; CLI in T1.5)."""
 from datetime import datetime, timedelta, timezone
+import json
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -247,3 +249,167 @@ def test_seed_existing_demo_without_consent_row(sourcing_engine):
         session.commit()
         seed_demo(session)
         assert len(list(session.scalars(select(TenantLlmConsent)))) == 1
+
+
+# --- host CLI (T1.5) ------------------------------------------------------------------------------------------
+
+import builtins  # noqa: E402
+import logging  # noqa: E402
+
+from auth import cli  # noqa: E402
+from database.session import session_scope  # noqa: E402
+
+ADMIN = "Ayse Yilmaz Secretname"
+
+
+@pytest.fixture
+def cli_engine(sourcing_engine):
+    with session_scope(sourcing_engine) as session:
+        tenant = create_tenant(session, name="Forwarder A", slug="fwd-a")
+        create_tenant(session, name="Forwarder B", slug="fwd-b")
+    return sourcing_engine
+
+
+@pytest.fixture
+def typed(monkeypatch):
+    answers, prompts = [], []
+
+    def fake_input(prompt=""):
+        prompts.append(prompt)
+        return answers.pop(0)
+
+    monkeypatch.setattr(builtins, "input", fake_input)
+    return SimpleNamespace(answers=answers, prompts=prompts)
+
+
+def _cli(engine, capsys, *argv):
+    code = cli.main(list(argv), engine=engine, now=NOW)
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+def _tenant_id(engine, slug="fwd-a"):
+    with session_scope(engine) as session:
+        return session.scalar(select(Tenant.id).where(Tenant.slug == slug))
+
+
+def _rows(engine, slug="fwd-a"):
+    with session_scope(engine) as session:
+        return [(r.enabled, r.channel, r.consent_version, r.consent_text_sha256, r.admin_name, r.reason)
+                for r in session.scalars(select(TenantLlmConsent).where(TenantLlmConsent.tenant_id == _tenant_id(
+                    engine, slug)).order_by(TenantLlmConsent.sequence_no))]
+
+
+def _enabled(engine, slug="fwd-a"):
+    tenant = _tenant_id(engine, slug)
+    with session_scope(engine, tenant) as session:
+        return repo.llm_enabled(session, tenant)
+
+
+def _enable(engine, capsys, typed, answer="ENABLE fwd-a", *extra):
+    typed.answers.append(answer)
+    return _cli(engine, capsys, "llm-enable", "--tenant-slug", "fwd-a", "--admin-name", ADMIN, *extra)
+
+
+def test_enable_shows_the_text_and_requires_the_exact_phrase(cli_engine, capsys, typed, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error.cargoai.auth")
+    code, out, err = _enable(cli_engine, capsys, typed, "ENABLE fwd-a", "--admin-title", "Managing Director",
+                             "--evidence-ref", "signed form 2026-12-15")
+    assert code == 0, err
+    assert "Forwarder A" in out and "fwd-a" in out and CURRENT_VERSION in out
+    assert CONSENT_TEXTS[CURRENT_VERSION] in out
+    assert typed.prompts == ['Type "ENABLE fwd-a" to confirm: ']
+    assert _rows(cli_engine) == [(True, "CLI", CURRENT_VERSION, text_sha256(CURRENT_VERSION), ADMIN, None)]
+    assert _enabled(cli_engine) and not _enabled(cli_engine, "fwd-b")
+    audit = [json.loads(r.getMessage()) for r in caplog.records if r.name == "uvicorn.error.cargoai.auth"]
+    assert audit == [{"event": "llm_enabled", "user_id": None, "tenant_id": str(_tenant_id(cli_engine)),
+                      "reason": None, "session_id": None}]
+    assert ADMIN not in caplog.text and "Managing Director" not in caplog.text and "signed form" not in caplog.text
+
+
+@pytest.mark.parametrize("answer", ["", "enable fwd-a", "ENABLE fwd-b", "ENABLE fwd-a ", "yes", "ENABLE"])
+def test_enable_aborts_on_any_other_input(cli_engine, capsys, typed, caplog, answer):
+    code, out, err = _enable(cli_engine, capsys, typed, answer)
+    assert code == 1 and "nothing changed" in err
+    assert _rows(cli_engine) == [] and not _enabled(cli_engine)
+    assert "llm_enabled" not in caplog.text
+
+
+def test_enable_has_no_bypass_flag(cli_engine, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["llm-enable", "--tenant-slug", "fwd-a", "--admin-name", ADMIN, "--yes"], engine=cli_engine)
+
+
+def test_enable_when_already_on_is_refused(cli_engine, capsys, typed):
+    assert _enable(cli_engine, capsys, typed)[0] == 0
+    code, out, err = _cli(cli_engine, capsys, "llm-enable", "--tenant-slug", "fwd-a", "--admin-name", ADMIN)
+    assert code == 1 and "already enabled" in err and typed.prompts == ['Type "ENABLE fwd-a" to confirm: ']
+    assert len(_rows(cli_engine)) == 1
+
+
+def test_disable_is_immediate_and_idempotent(cli_engine, capsys, typed, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error.cargoai.auth")
+    code, out, err = _cli(cli_engine, capsys, "llm-disable", "--tenant-slug", "fwd-a", "--admin-name", ADMIN)
+    assert code == 0 and "already off" in out and _rows(cli_engine) == []
+    _enable(cli_engine, capsys, typed)
+    code, out, err = _cli(cli_engine, capsys, "llm-disable", "--tenant-slug", "fwd-a", "--admin-name", ADMIN,
+                          "--reason", "Board decision")
+    assert code == 0, err
+    assert "disabled" in out and typed.prompts == ['Type "ENABLE fwd-a" to confirm: ']  # no prompt for OFF
+    assert _rows(cli_engine)[-1] == (False, "CLI", CURRENT_VERSION, text_sha256(CURRENT_VERSION), ADMIN,
+                                     "Board decision")
+    assert not _enabled(cli_engine)
+    assert "already off" in _cli(cli_engine, capsys, "llm-disable", "--tenant-slug", "fwd-a",
+                                 "--admin-name", ADMIN)[1]
+    assert len(_rows(cli_engine)) == 2
+    events = [json.loads(r.getMessage())["event"] for r in caplog.records if r.name == "uvicorn.error.cargoai.auth"]
+    assert events == ["llm_enabled", "llm_disabled"]
+    assert ADMIN not in caplog.text and "Board decision" not in caplog.text
+
+
+def test_disable_records_the_demo_version_in_force(sourcing_engine, capsys):
+    with session_scope(sourcing_engine) as session:
+        seed_demo(session)
+    code, out, err = _cli(sourcing_engine, capsys, "llm-disable", "--tenant-slug", "demo-forwarder",
+                          "--admin-name", ADMIN)
+    assert code == 0, err
+    assert _rows(sourcing_engine, "demo-forwarder")[-1][:4] == (False, "CLI", DEMO_VERSION, text_sha256(DEMO_VERSION))
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 201, "two\nlines"])
+@pytest.mark.parametrize("command", ["llm-enable", "llm-disable"])
+def test_bad_admin_name_is_refused(cli_engine, capsys, typed, command, name):
+    typed.answers.append("ENABLE fwd-a")
+    code, out, err = _cli(cli_engine, capsys, command, "--tenant-slug", "fwd-a", "--admin-name", name)
+    assert code == 1 and "Admin name" in err and "nothing changed" in err
+    assert typed.prompts == [] and _rows(cli_engine) == []
+
+
+def test_unknown_tenant(cli_engine, capsys):
+    code, out, err = _cli(cli_engine, capsys, "llm-status", "--tenant-slug", "nope")
+    assert code == 1 and "Unknown tenant slug" in err
+
+
+def test_refused_under_pilot_rls_without_maintenance(cli_engine, capsys, typed, monkeypatch):
+    monkeypatch.setenv("CARGOAI_PILOT_RLS", "1")
+    monkeypatch.delenv("CARGOAI_DB_MAINTENANCE", raising=False)
+    for argv in (["llm-status", "--tenant-slug", "fwd-a"],
+                 ["llm-enable", "--tenant-slug", "fwd-a", "--admin-name", ADMIN],
+                 ["llm-disable", "--tenant-slug", "fwd-a", "--admin-name", ADMIN]):
+        code, out, err = _cli(cli_engine, capsys, *argv)
+        assert code == 1 and "CARGOAI_DB_MAINTENANCE=1" in err
+    monkeypatch.delenv("CARGOAI_PILOT_RLS")  # read back on SQLite
+    assert typed.prompts == [] and _rows(cli_engine) == []
+
+
+def test_status_shows_state_version_time_and_admin(cli_engine, capsys, typed):
+    out = _cli(cli_engine, capsys, "llm-status", "--tenant-slug", "fwd-a")[1]
+    assert "LLM use OFF" in out and "consent version: -" in out
+    _enable(cli_engine, capsys, typed, "ENABLE fwd-a", "--admin-title", "CEO", "--evidence-ref", "form-7")
+    out = _cli(cli_engine, capsys, "llm-status", "--tenant-slug", "fwd-a")[1]
+    assert "Forwarder A (fwd-a): LLM use ON" in out and CURRENT_VERSION in out and NOW.isoformat() in out
+    assert ADMIN in out and "CEO" in out and "form-7" in out
+
+
+def test_cli_versions_are_accepted():
+    assert set(CONSENT_TEXTS) <= repo.ACCEPTED_VERSIONS

@@ -2,6 +2,7 @@
 
 Only allow-listed fields with ids and fixed codes are written. Never logged: password, token, token hash,
 cookie, raw email, IP address, user agent. Not persisted in the database (open question Q12).
+`llm_enabled` / `llm_disabled` (plan Q1) carry only the tenant id: never the consenting admin's name or title.
 """
 import json
 import logging
@@ -11,7 +12,7 @@ logger = logging.getLogger("uvicorn.error.cargoai.auth")
 
 EVENTS = frozenset({"login_succeeded", "login_failed", "login_throttled", "logout", "session_rejected",
                     "user_created", "user_disabled", "user_enabled", "password_reset", "sessions_revoked",
-                    "user_unlocked"})
+                    "user_unlocked", "llm_enabled", "llm_disabled"})
 REASONS = frozenset({"BAD_CREDENTIALS", "USER_INACTIVE", "TENANT_INACTIVE", "EMAIL", "IP", "EXPIRED_IDLE",
                      "EXPIRED_ABSOLUTE", "REVOKED", "UNKNOWN"})
 

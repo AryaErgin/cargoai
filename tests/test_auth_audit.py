@@ -89,12 +89,21 @@ def test_each_event_once_with_allow_listed_fields(engine, events, monkeypatch, c
     _cli(engine, "enable-user", "--email", EMAIL, monkeypatch=monkeypatch)
     _cli(engine, "reset-password", "--email", EMAIL, answers=[NEW_PASSWORD] * 2, monkeypatch=monkeypatch)
     _cli(engine, "unlock", "--email", EMAIL, monkeypatch=monkeypatch)
+    # Plan Q1: LLM consent changes are audited with the tenant id only, never the admin name.
+    monkeypatch.setattr("builtins.input", lambda prompt="": "ENABLE fwd-a")
+    _cli(engine, "llm-enable", "--tenant-slug", "fwd-a", "--admin-name", "Admin Secretname", monkeypatch=monkeypatch)
+    _cli(engine, "llm-disable", "--tenant-slug", "fwd-a", "--admin-name", "Admin Secretname", monkeypatch=monkeypatch)
     log = events()
     assert all(set(entry) == FIELDS for entry in log)
     names = [entry["event"] for entry in log]
     assert sorted(names) == sorted(["user_created", "login_succeeded", "login_failed", "login_failed",
                                     "login_throttled", "session_rejected", "logout", "sessions_revoked",
-                                    "user_disabled", "user_enabled", "password_reset", "user_unlocked"])
+                                    "user_disabled", "user_enabled", "password_reset", "user_unlocked",
+                                    "llm_enabled", "llm_disabled"])
+    for name in ("llm_enabled", "llm_disabled"):
+        assert [e for e in log if e["event"] == name] == [{"event": name, "user_id": None, "tenant_id": tenant_id,
+                                                           "reason": None, "session_id": None}]
+    assert "Secretname" not in json.dumps(log)
     assert set(names) == audit.EVENTS
     by = {}
     for entry in log:

@@ -80,6 +80,14 @@ def _text(value, label, max_length, *, required=False):
     return text or None
 
 
+def consent_fields(*, admin_name, admin_title=None, evidence_ref=None, reason=None) -> dict:
+    """Validated, whitespace-collapsed accountability fields (raises ValueError)."""
+    return {"admin_name": _text(admin_name, "Admin name", 200, required=True),
+            "admin_title": _text(admin_title, "Admin title", 100),
+            "evidence_ref": _text(evidence_ref, "Evidence reference", 200),
+            "reason": _text(reason, "Reason", 500)}
+
+
 def record_change(session, tenant_id, *, enabled, channel, admin_name, consent_version, consent_text_sha256,
                   admin_title=None, evidence_ref=None, reason=None, now: datetime | None = None):
     """Append one consent row and mirror it on `tenants.llm_usage_enabled`, under the tenant row lock."""
@@ -91,10 +99,7 @@ def record_change(session, tenant_id, *, enabled, channel, admin_name, consent_v
         raise ValueError("Unknown consent version")
     if not isinstance(consent_text_sha256, str) or not _SHA256.fullmatch(consent_text_sha256):
         raise ValueError("Consent text digest must be 64 lowercase hex characters")
-    values = {"admin_name": _text(admin_name, "Admin name", 200, required=True),
-              "admin_title": _text(admin_title, "Admin title", 100),
-              "evidence_ref": _text(evidence_ref, "Evidence reference", 200),
-              "reason": _text(reason, "Reason", 500)}
+    values = consent_fields(admin_name=admin_name, admin_title=admin_title, evidence_ref=evidence_ref, reason=reason)
     tenant = lock_tenant(session, tenant_id)
     if tenant is None:
         raise LookupError("Tenant not found")

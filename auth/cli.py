@@ -7,10 +7,16 @@
     python -m auth.cli reset-password --email ADDRESS
     python -m auth.cli revoke-sessions --email ADDRESS
     python -m auth.cli unlock --email ADDRESS
+    python -m auth.cli llm-status --tenant-slug SLUG
+    python -m auth.cli llm-enable --tenant-slug SLUG --admin-name NAME [--admin-title T] [--evidence-ref REF]
+    python -m auth.cli llm-disable --tenant-slug SLUG --admin-name NAME [--reason TEXT]
 
 Passwords are read only from an interactive prompt (getpass), twice. There is deliberately no password
 flag, environment variable or stdin option. `unlock` clears the stored per-email failures; the per-IP
 window lives in each API process's memory and clears on restart or after 15 minutes.
+LLM use per tenant (plan Q1) is OFF by default. `llm-enable` records the named tenant administrator's written
+consent: it prints the full consent text and requires typing `ENABLE <slug>`; there is no flag or environment
+bypass. `llm-disable` takes effect at once (no confirmation). The admin name is shown only by `llm-status`.
 Under pilot RLS (`CARGOAI_PILOT_RLS=1`) run this with `CARGOAI_DB_MAINTENANCE=1` and the maintenance role.
 """
 import argparse
@@ -18,11 +24,12 @@ from datetime import datetime, timezone
 import getpass
 import sys
 
-from auth import audit
+from auth import audit, llm_consent
 from auth.passwords import PasswordPolicyError, check_policy, default_hasher, validate_email
 from auth.service import EMAIL_KEY, email_key
 from database import pilot_rls
 from database.repositories import auth_repository as repo
+from database.repositories.llm_consent_repository import consent_fields
 from database.session import get_engine, session_scope
 
 
@@ -45,6 +52,16 @@ def _parser():
                             ("revoke-sessions", "revoke all of a user's sessions"),
                             ("unlock", "clear stored failed attempts for an email")):
         commands.add_parser(name, help=help_text).add_argument("--email", required=True)
+    status = commands.add_parser("llm-status", help="show a tenant's LLM usage state and consent record")
+    status.add_argument("--tenant-slug", required=True)
+    enable = commands.add_parser("llm-enable", help="record the tenant admin's consent and turn LLM use on")
+    disable = commands.add_parser("llm-disable", help="turn LLM use off for a tenant, effective immediately")
+    for command in (enable, disable):
+        command.add_argument("--tenant-slug", required=True)
+        command.add_argument("--admin-name", required=True)
+    enable.add_argument("--admin-title")
+    enable.add_argument("--evidence-ref")
+    disable.add_argument("--reason")
     return parser
 
 
@@ -75,9 +92,63 @@ def _user(engine, email):
         return user.tenant_id, user.id
 
 
-def run(args, *, engine, hasher, prompt, now, out):
+def _llm(args, *, engine, confirm, now, out):
+    with session_scope(engine) as session:
+        tenant = repo.find_tenant_by_slug(session, args.tenant_slug)
+        if tenant is None:
+            raise CLIError("Unknown tenant slug")
+        tenant_id, name, slug = tenant.id, tenant.name, tenant.slug
+    if args.command == "llm-status":
+        with session_scope(engine, tenant_id) as session:
+            state = llm_consent.status(session, tenant_id)
+        changed = state["created_at"].isoformat() if state["created_at"] else "-"
+        print(f"{name} ({slug}): LLM use {'ON' if state['enabled'] else 'OFF'}", file=out)
+        print(f"consent version: {state['consent_version'] or '-'}\tchanged at: {changed}"
+              f"\tchannel: {state['channel'] or '-'}", file=out)
+        print(f"admin: {state['admin_name'] or '-'}\ttitle: {state['admin_title'] or '-'}"
+              f"\tevidence: {state['evidence_ref'] or '-'}\treason: {state['reason'] or '-'}", file=out)
+        return
+    try:
+        fields = consent_fields(admin_name=args.admin_name, admin_title=getattr(args, "admin_title", None),
+                                evidence_ref=getattr(args, "evidence_ref", None), reason=getattr(args, "reason", None))
+    except ValueError as error:
+        raise CLIError(f"{error}; nothing changed") from None
+    if args.command == "llm-disable":
+        with session_scope(engine, tenant_id) as session:
+            row = llm_consent.disable(session, tenant_id, admin_name=fields["admin_name"], reason=fields["reason"],
+                                      now=now)
+        if row is None:
+            print(f"LLM use is already off for {slug}; nothing changed.", file=out)
+            return
+        audit.emit("llm_disabled", tenant_id=tenant_id)
+        print(f"LLM use disabled for {slug}. No new AI call starts for this company.", file=out)
+        return
+    version = llm_consent.CURRENT_VERSION
+    with session_scope(engine, tenant_id) as session:
+        current = llm_consent.status(session, tenant_id)
+    if current["enabled"] and current["consent_version"] == version:
+        raise CLIError("LLM use is already enabled for this tenant with the current consent version; nothing changed")
+    print(f"Company: {name}\nSlug: {slug}\nConsent version: {version}\n", file=out)
+    print(llm_consent.CONSENT_TEXTS[version] + "\n", file=out)
+    print(f"Consenting administrator: {fields['admin_name']}", file=out)
+    if confirm(f'Type "ENABLE {slug}" to confirm: ') != f"ENABLE {slug}":
+        raise CLIError("Confirmation did not match; nothing changed")
+    try:
+        with session_scope(engine, tenant_id) as session:
+            llm_consent.enable(session, tenant_id, admin_name=fields["admin_name"], admin_title=fields["admin_title"],
+                               evidence_ref=fields["evidence_ref"], version=version, now=now)
+    except llm_consent.ConsentRefused as error:
+        raise CLIError(f"{error}; nothing changed") from None
+    audit.emit("llm_enabled", tenant_id=tenant_id)
+    print(f"LLM use enabled for {slug} (consent {version}).", file=out)
+
+
+def run(args, *, engine, hasher, prompt, now, out, confirm=input):
     if pilot_rls.enabled() and not pilot_rls.maintenance():
         raise CLIError("Under pilot RLS run this tool with CARGOAI_DB_MAINTENANCE=1 and the maintenance role")
+    if args.command.startswith("llm-"):
+        _llm(args, engine=engine, confirm=confirm, now=now, out=out)
+        return
     if args.command == "list-users":
         tenant_id = _tenant(engine, args.tenant_slug)
         with session_scope(engine, tenant_id) as session:
@@ -134,11 +205,12 @@ def run(args, *, engine, hasher, prompt, now, out):
            "revoke-sessions": "Sessions revoked"}[args.command] + f"; {revoked} session(s) revoked.", file=out)
 
 
-def main(argv=None, *, engine=None, hasher=None, prompt=None, now=None, stdout=None, stderr=None):
+def main(argv=None, *, engine=None, hasher=None, prompt=None, confirm=None, now=None, stdout=None, stderr=None):
     args = _parser().parse_args(argv)
     try:
         run(args, engine=engine if engine is not None else get_engine(), hasher=hasher or default_hasher(),
-            prompt=prompt or getpass.getpass, now=now or datetime.now(timezone.utc), out=stdout or sys.stdout)
+            prompt=prompt or getpass.getpass, now=now or datetime.now(timezone.utc), out=stdout or sys.stdout,
+            confirm=confirm or input)
     except CLIError as error:
         print(f"error: {error}", file=stderr or sys.stderr)
         return 1
