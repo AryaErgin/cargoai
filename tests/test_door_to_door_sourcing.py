@@ -241,6 +241,9 @@ def test_weight_bands(sourcing_world, weight, expected):
     codes = {i["code"] for i in preview["issues"]}
     if weight is None:
         assert pickup["status"] == "MISSING" and "HAULAGE_WEIGHT_UNKNOWN" in codes and len(pickup["candidates"]) == 2
+        # The lighter band is cheaper but may not fit the cargo: ranked, never flagged as cheapest.
+        assert [c["shipment_cost"] for c in pickup["candidates"]] == ["750.00", "900.00"]
+        assert not any(c["cheapest"] for c in pickup["candidates"])
     elif expected is None:
         assert pickup["status"] == "MISSING" and "HAULAGE_WEIGHT_ABOVE_BANDS" in codes
     else:

@@ -31,7 +31,7 @@ from database.repositories.sourcing_repository import get_quote_request
 from pricing.charge_scope import DELIVERY, PICKUP, charge_scope
 from pricing.door_to_door import COMPONENT_ORDER, ChargeInput, ComponentInput, assemble as assemble_components
 from pricing.door_to_door import PER_UNIT, margin_percent
-from pricing.exceptions import AmbiguousPricingRule, InvalidPricingRequest, MissingFX, PricingError
+from pricing.exceptions import AmbiguousPricingRule, InvalidPricingRequest, PricingError
 from pricing.fx_service import FXService
 from pricing.money import money
 from pricing.pricing_engine import price_quote
@@ -272,7 +272,7 @@ class _Resolver:
                                     "weight_max_kg": str(r.weight_max_kg) if r.weight_max_kg is not None else None,
                                     "amount": str(r.amount), "currency": r.currency, "basis": r.basis,
                                     "_cost": self._shipment_cost(r)}
-                                   for f, v, r in chosen + unknown_weight])
+                                   for f, v, r in chosen + unknown_weight], comparable=not unknown_weight)
         if unknown_weight:
             self.issues.append(_issue("HAULAGE_WEIGHT_UNKNOWN", "ACK", component=side))
         if len(chosen) > 1:
@@ -287,7 +287,7 @@ class _Resolver:
         units = self.request.container_count if row.basis in PER_UNIT else 1
         try:
             return money(self._fx().convert(row.amount * units, row.currency))
-        except (MissingFX, PricingError):
+        except PricingError:  # includes MissingFX
             return None
 
     def _fx(self):
@@ -297,15 +297,18 @@ class _Resolver:
         return self._fx_service
 
     @staticmethod
-    def _ranked(candidates):
-        """Cheapest first; rows without a comparable cost go last. The operator still picks: nothing is chosen."""
+    def _ranked(candidates, *, comparable=True):
+        """Cheapest first; rows without a comparable cost go last. The operator still picks: nothing is chosen.
+
+        Not comparable (weight unknown): the lightest band is nearly always cheapest but may not fit the cargo,
+        so no row is flagged. Rows of equal lowest cost are all flagged."""
         candidates.sort(key=lambda c: (c["_cost"] is None, c["_cost"] or 0))
         costs = [c["_cost"] for c in candidates if c["_cost"] is not None]
         cheapest = min(costs) if costs else None
         for c in candidates:
             cost = c.pop("_cost")
             c["shipment_cost"] = str(cost) if cost is not None else None
-            c["cheapest"] = cost is not None and len(candidates) > 1 and cost == cheapest
+            c["cheapest"] = comparable and cost is not None and len(candidates) > 1 and cost == cheapest
         return candidates
 
     # --- export customs clearance service fee ---------------------------------------------------------------

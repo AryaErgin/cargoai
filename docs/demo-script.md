@@ -39,10 +39,10 @@ Bu talebin yükleme tarihi, birinci senaryodakinden yaklaşık bir ay sonradır.
 | Süre | Ekrandaki işlem | Anlatım |
 | --- | --- | --- |
 | 0:00–0:30 | Üst menüden **Inland tariffs** sayfasını açın. İki kamyoncu ailesini ve aktif sürümlerini gösterin. Alttaki **Export customs clearance fee** bölümünde 3.500 TL ücreti gösterin. | “Kamyoncunun Excel tarifesini olduğu gibi yüklüyoruz. Sistem il, ilçe ve liman sütunlarını okuyor. Yeni sürüm gelince eskisiyle farkı gösteriyor ve onaydan sonra devreye alıyor. Gümrükleme ücretimiz de burada.” |
-| 0:30–1:10 | **Operatör ekranı → Offer comparison** sekmesinde tarihi sonra gelen **Mersin → Shanghai** satırını seçin. Aşağıda **Door-to-door quote** paneline inin. | “Müşteri satıcı ve CFR sattığı için ön taşıma, çıkış ve navlun bizde. Varış tarafı ‘Out of scope’, çünkü onu alıcı ödüyor. Navlun ve THC taşıyıcı teklifinden, gümrükleme ücret listemizden geldi.” |
+| 0:30–1:10 | **Operatör ekranı → Offer comparison** sekmesinde tarihi sonra gelen **Mersin → Shanghai** satırını seçin. Aşağıda **Door-to-door quote** paneline inin. | “Müşteri satıcı ve CFR sattığı için ön taşıma, çıkış ve navlun bizde. Varış tarafı ‘Out of scope’, çünkü onu alıcı ödüyor. Navlun ve THC taşıyıcı teklifinden geldi. Gümrükleme ücretimiz çıkış masraflarına otomatik eklendi.” |
 | 1:10–1:50 | **Pickup** satırında iki kamyoncu adayı görünür. **Cheapest** rozetli **Demo Marmara Kara** satırında **Pick tariff row** düğmesine basın. | “Gebze’ye iki kamyoncu fiyat veriyor. Sistem adayları bu sevkiyatın toplam maliyetine göre sıralıyor ve en ucuzu işaretliyor. Seçimi operatör yapıyor, çünkü belki daha güvendiği firmayla çalışmak istiyor.” |
 | 1:50–2:20 | Tabloda alış ve satış sütunlarına bakın: ön taşıma 2.025 USD, çıkış 417,50 USD (THC + gümrükleme), navlun 2.300 USD. **Assemble quote** düğmesine basın. | “Alış toplamı 4.742,50 dolar. Yüzde 12 kârla müşteriye satış 5.311,60 dolar. TL fiyatlar o günkü kurla dolara çevrildi.” |
-| 2:20–3:00 | **Draft language → Türkçe → Create customer draft** seçin ve konu ile gövdeyi gösterin. | “Müşteri yalnızca kalem bazında satış fiyatlarını görüyor: ön taşıma, gümrükleme dahil çıkış masrafları ve navlun. Kamyoncu adı, taşıyıcı adı ve alış fiyatları yok. ‘Hariç: Gümrük vergi ve harçları’ ile ‘KDV hariç’ notları otomatik ekleniyor. Gönderim kararı kullanıcıda.” |
+| 2:20–3:00 | **Door-to-door quote** panelinin içinde, **Assemble quote** sonrası çıkan **Draft language → Türkçe → Create customer draft** düğmelerini kullanın ve konu ile gövdeyi gösterin. Panelin üstündeki aynı adlı **Customer quotation draft** bölümü yalnız limandan limana teklif içindir, onu kullanmayın. | “Müşteri yalnızca kalem bazında satış fiyatlarını görüyor: ön taşıma, gümrükleme dahil çıkış masrafları ve navlun. Kamyoncu adı, taşıyıcı adı ve alış fiyatları yok. ‘Hariç: Gümrük vergi ve harçları’ ile ‘KDV hariç’ notları otomatik ekleniyor. Gönderim kararı kullanıcıda.” |
 
 Müşteri taslağının özeti şöyle görünür:
 
@@ -56,7 +56,7 @@ Hariç: Gümrük vergi ve harçları
 İç nakliye ve gümrükleme hizmet ücretlerine KDV dahil değildir (KDV hariç).
 ```
 
-Sorulursa, iki kamyoncu tarifesi ve navlun e-postası `inputs` klasöründe durur: `korfez-nakliyat.xlsx`, `marmara-kara.xlsx`, `kapidan-kapiya-navlun.eml`. Teklif oluşturulduktan sonra aynı seçimle **Assemble quote** düğmesine tekrar basmak yeni teklif oluşturmaz, mevcut taslağı döndürür.
+Sorulursa, iki kamyoncu tarifesi ve navlun e-postası `inputs` klasöründe durur: `korfez-nakliyat.xlsx`, `marmara-kara.xlsx`, `kapidan-kapiya-navlun.eml`. Teklif oluşturulduktan sonra aynı seçimle **Assemble quote** düğmesine tekrar basmak yeni teklif oluşturmaz, mevcut teklifi döndürür.
 
 ## Sunumdan önce kontrol
 

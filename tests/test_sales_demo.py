@@ -80,6 +80,10 @@ def test_door_to_door_scene_ranks_truckers_and_assembles_a_customer_draft(tmp_pa
     finally:
         engine.dispose()
     assert draft["sell_total"] == "5311.60"
+    # The lines quoted in docs/demo-script.md.
+    for line in ("Toplam: 5311.60 USD", "Ön taşıma: 2268.00 USD", "Çıkış masrafları (gümrükleme dahil): 467.60 USD",
+                 "Navlun: 2576.00 USD", "Hariç: Gümrük vergi ve harçları"):
+        assert line in draft["body"]
     for secret in ("Marmara", "Körfez", "Kıyı Atlası", "4742.50", "2025.00", "2300.00"):
         assert secret not in draft["body"]
 
