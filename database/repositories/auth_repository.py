@@ -2,8 +2,14 @@
 
 Two lookups are deliberately not tenant-scoped, because they run before any tenant is known: the login email
 lookup (`find_user_by_email`, emails are globally unique) and the session cookie lookup
-(`find_session_by_token_hash`). The host CLI also resolves `--tenant-slug` (`find_tenant_by_slug`). Both return the row's own tenant, which the caller then uses for every
-further query. Attempt rows have no tenant (the email may be unknown).
+(`find_session_by_token_hash`). The host CLI also resolves `--tenant-slug` (`find_tenant_by_slug`). Both return
+the row's own tenant, which the caller then uses for every further query. Attempt rows have no tenant (the email
+may be unknown).
+
+Under pilot RLS the service calls these inside `auth_session_scope`, so PostgreSQL additionally limits each query
+to the row(s) named by the scope's key (plan Q8, section 6.3). The cross-tenant `purge_*` helpers are for SQLite /
+non-RLS PostgreSQL and for the maintenance role (`python -m auth.cli purge`); the `purge_key_failures` and
+`purge_user_sessions` variants are key- and user-scoped and work under RLS.
 """
 from sqlalchemy import delete, func, or_, select, update
 
@@ -62,10 +68,19 @@ def revoke_user_sessions(session, tenant_id, user_id, *, reason, now):
     return result.rowcount
 
 
+def _stale_session(before):
+    return or_(AuthSession.expires_at < before, AuthSession.last_seen_at < before, AuthSession.revoked_at < before)
+
+
+def purge_user_sessions(session, tenant_id, user_id, *, before):
+    """One user's sessions expired, idle or revoked before `before` (runs in the login tenant step)."""
+    return session.execute(delete(AuthSession).where(AuthSession.tenant_id == require_tenant(tenant_id),
+                                                     AuthSession.user_id == user_id, _stale_session(before))).rowcount
+
+
 def purge_sessions(session, *, before):
     """Housekeeping across tenants (no business data): rows expired, idle or revoked before `before`."""
-    session.execute(delete(AuthSession).where(or_(AuthSession.expires_at < before, AuthSession.last_seen_at < before,
-                                                  AuthSession.revoked_at < before)))
+    return session.execute(delete(AuthSession).where(_stale_session(before))).rowcount
 
 
 # --- failed attempts -------------------------------------------------------------------------------------
@@ -86,5 +101,13 @@ def clear_failures(session, key_kind, key_hash):
                                                           AuthLoginAttempt.key_hash == key_hash)).rowcount
 
 
+def purge_key_failures(session, key_kind, key_hash, *, before):
+    """One key's failures older than `before` (runs in the login key scope)."""
+    return session.execute(delete(AuthLoginAttempt).where(AuthLoginAttempt.key_kind == key_kind,
+                                                          AuthLoginAttempt.key_hash == key_hash,
+                                                          AuthLoginAttempt.attempted_at < before)).rowcount
+
+
 def purge_failures(session, *, before):
-    session.execute(delete(AuthLoginAttempt).where(AuthLoginAttempt.attempted_at < before))
+    """Housekeeping across keys: failures older than `before`."""
+    return session.execute(delete(AuthLoginAttempt).where(AuthLoginAttempt.attempted_at < before)).rowcount

@@ -10,6 +10,7 @@
     python -m auth.cli llm-status --tenant-slug SLUG
     python -m auth.cli llm-enable --tenant-slug SLUG --admin-name NAME [--admin-title T] [--evidence-ref REF]
     python -m auth.cli llm-disable --tenant-slug SLUG --admin-name NAME [--reason TEXT]
+    python -m auth.cli purge
 
 Passwords are read only from an interactive prompt (getpass), twice. There is deliberately no password
 flag, environment variable or stdin option. `unlock` clears the stored per-email failures; the per-IP
@@ -17,6 +18,9 @@ window lives in each API process's memory and clears on restart or after 15 minu
 LLM use per tenant (plan Q1) is OFF by default. `llm-enable` records the named tenant administrator's written
 consent: it prints the full consent text and requires typing `ENABLE <slug>`; there is no flag or environment
 bypass. `llm-disable` takes effect at once (no confirmation). The admin name is shown only by `llm-status`.
+`purge` deletes failed-attempt rows older than 24 h and sessions expired, idle or revoked more than 7 days ago,
+across all tenants, and prints only the counts. Under pilot RLS the API cannot do this cross-tenant cleanup (each
+login only purges its own key's and user's rows), so schedule `purge` daily on the admin host.
 Under pilot RLS (`CARGOAI_PILOT_RLS=1`) run this with `CARGOAI_DB_MAINTENANCE=1` and the maintenance role.
 """
 import argparse
@@ -26,7 +30,7 @@ import sys
 
 from auth import audit, llm_consent
 from auth.passwords import PasswordPolicyError, check_policy, default_hasher, validate_email
-from auth.service import EMAIL_KEY, email_key
+from auth.service import EMAIL_KEY, email_key, purge
 from database import pilot_rls
 from database.repositories import auth_repository as repo
 from database.repositories.llm_consent_repository import consent_fields
@@ -62,6 +66,7 @@ def _parser():
     enable.add_argument("--admin-title")
     enable.add_argument("--evidence-ref")
     disable.add_argument("--reason")
+    commands.add_parser("purge", help="delete old failed attempts and stale sessions of all tenants (daily task)")
     return parser
 
 
@@ -148,6 +153,10 @@ def run(args, *, engine, hasher, prompt, now, out, confirm=input):
         raise CLIError("Under pilot RLS run this tool with CARGOAI_DB_MAINTENANCE=1 and the maintenance role")
     if args.command.startswith("llm-"):
         _llm(args, engine=engine, confirm=confirm, now=now, out=out)
+        return
+    if args.command == "purge":
+        attempts, sessions = purge(engine, now)
+        print(f"Purged {attempts} failed attempt(s) and {sessions} session(s).", file=out)
         return
     if args.command == "list-users":
         tenant_id = _tenant(engine, args.tenant_slug)

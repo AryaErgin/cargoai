@@ -184,3 +184,34 @@ def test_password_never_in_output_or_logs(engine, capsys, answers, caplog):
     for secret in (PASSWORD, new):
         assert secret not in out + err
         assert secret not in caplog.text
+
+
+def test_purge_deletes_old_rows_of_all_tenants_and_prints_counts_only(engine, capsys, answers):
+    from database.repositories import auth_repository as repo
+    create(engine, capsys, answers)
+    create(engine, capsys, answers, email="ops@b.example", tenant="fwd-b")
+    fresh = login(engine)
+    old = NOW - timedelta(days=8)
+    for user in users(engine):
+        with session_scope(engine, user.tenant_id) as session:
+            repo.create_session(session, user.tenant_id, user_id=user.id, token_hash=service.token_hash(user.email),
+                                now=old, expires_at=old + timedelta(hours=12))
+    with session_scope(engine) as session:
+        for email in ("ops@a.example", "ops@b.example"):
+            repo.record_failure(session, "EMAIL", service.email_key(email), now=NOW - timedelta(hours=30))
+        repo.record_failure(session, "EMAIL", service.email_key("ops@b.example"), now=NOW - timedelta(hours=1))
+    code, out, err = run(engine, capsys, "purge")
+    assert code == 0 and err == ""
+    assert out == "Purged 2 failed attempt(s) and 2 session(s).\n"
+    assert "@" not in out
+    with session_scope(engine) as session:
+        assert session.scalar(select(func.count()).select_from(AuthLoginAttempt)) == 1
+        assert session.scalars(select(AuthSession.token_hash)).all() == [service.token_hash(fresh)]
+    assert run(engine, capsys, "purge")[1] == "Purged 0 failed attempt(s) and 0 session(s).\n"
+
+
+def test_purge_requires_maintenance_under_pilot_rls(engine, capsys, monkeypatch):
+    monkeypatch.setenv("CARGOAI_PILOT_RLS", "1")
+    monkeypatch.delenv("CARGOAI_DB_MAINTENANCE", raising=False)
+    code, out, err = run(engine, capsys, "purge")
+    assert code == 1 and out == "" and "CARGOAI_DB_MAINTENANCE=1" in err

@@ -344,3 +344,116 @@ def test_login_rotation_revokes_a_cookie_of_another_tenant(engine, hasher, ips, 
     with pytest.raises(service.SessionRejected) as error:
         service.resolve_session(engine, other, now=NOW)
     assert error.value.reason == "REVOKED" and error.value.tenant_id == world["b"]
+
+
+# --- Q8 T3.3: one auth scope per step (plan 2026-12-12-tenant-llm-consent-and-auth-rls, section 6.3) -------
+
+@pytest.fixture
+def scopes(monkeypatch):
+    """Records the keyword arguments of every auth_session_scope the service opens."""
+    real = service.auth_session_scope
+    calls = []
+
+    def spy(engine, **kwargs):
+        calls.append({key: value for key, value in kwargs.items() if value is not None})
+        return real(engine, **kwargs)
+    monkeypatch.setattr(service, "auth_session_scope", spy)
+    return calls
+
+
+def keys(calls):
+    return [set(call) for call in calls]
+
+
+def test_scopes_of_successful_login(engine, hasher, ips, world, scopes):
+    result = login(engine, hasher, ips, email=" OPS@A.example ")
+    key = service.email_key("ops@a.example")
+    assert scopes == [{"login_email": "ops@a.example", "login_key": key},
+                      {"tenant_id": world["a"], "user_id": world["users"]["a"]},
+                      {"login_key": key}]
+    assert result.tenant_id == world["a"]
+
+
+def test_scopes_of_failed_login(engine, hasher, ips, world, scopes):
+    with pytest.raises(service.InvalidCredentials):
+        login(engine, hasher, ips, password="wrong password 1")
+    with pytest.raises(service.InvalidCredentials):
+        login(engine, hasher, ips, email="nobody@a.example")
+    assert keys(scopes) == [{"login_email", "login_key"}, {"login_key"}] * 2
+    assert scopes[1] == {"login_key": service.email_key("ops@a.example")}
+
+
+def test_scopes_of_rotation_with_a_foreign_tenant_cookie(engine, hasher, ips, world, scopes):
+    other = login(engine, hasher, ips, "ops@b.example").token
+    scopes.clear()
+    login(engine, hasher, ips, old_token=other)
+    key = service.email_key("ops@a.example")
+    # The tenant-B cookie is revoked in the pre-tenant token scope, never in tenant A's scope.
+    assert scopes == [{"login_email": "ops@a.example", "login_key": key},
+                      {"tenant_id": world["a"], "user_id": world["users"]["a"]},
+                      {"login_key": key, "token_hash": service.token_hash(other)}]
+    with pytest.raises(service.SessionRejected, match="Login required"):
+        service.resolve_session(engine, other, now=NOW)
+    # An implausible old cookie adds no token key.
+    scopes.clear()
+    login(engine, hasher, ips, old_token="x" * 500)
+    assert scopes[-1] == {"login_key": key}
+
+
+def test_scopes_of_resolve_logout_and_revoke(engine, hasher, ips, world, scopes):
+    token = login(engine, hasher, ips).token
+    scopes.clear()
+    service.resolve_session(engine, token, now=NOW + timedelta(minutes=5))
+    assert scopes == [{"token_hash": service.token_hash(token)},
+                      {"tenant_id": world["a"], "user_id": world["users"]["a"]}]
+    scopes.clear()
+    assert service.logout(engine, token, now=NOW) is not None
+    assert scopes == [{"token_hash": service.token_hash(token)}]
+    scopes.clear()
+    service.revoke_user_sessions(engine, world["a"], world["users"]["a"], reason="ADMIN_REVOKE", now=NOW)
+    assert scopes == [{"tenant_id": world["a"], "user_id": world["users"]["a"]}]
+
+
+def test_global_purge_only_without_pilot_rls(engine, monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "purge", lambda engine, now: calls.append(now))
+    monkeypatch.setenv("CARGOAI_PILOT_RLS", "0")
+    service._purge(engine, NOW)
+    monkeypatch.setenv("CARGOAI_PILOT_RLS", "1")
+    service._purge(engine, NOW)
+    assert calls == [NOW]
+
+
+def test_key_and_user_purges_touch_only_their_own_rows(engine, world):
+    old, fresh = NOW - timedelta(days=9), NOW - timedelta(hours=1)
+    key_a, key_b = service.email_key("ops@a.example"), service.email_key("ops@b.example")
+    with session_scope(engine) as session:
+        for key in (key_a, key_b):
+            repo.record_failure(session, "EMAIL", key, now=old)
+            repo.record_failure(session, "EMAIL", key, now=fresh)
+    for tenant, user in ((world["a"], world["users"]["a"]), (world["b"], world["users"]["b"])):
+        with session_scope(engine, tenant) as session:
+            for created in (old, fresh):
+                repo.create_session(session, tenant, user_id=user, token_hash=service.token_hash(f"{user}{created}"),
+                                    now=created, expires_at=created + config.ABSOLUTE_LIFETIME)
+    with session_scope(engine) as session:
+        assert repo.purge_key_failures(session, "EMAIL", key_a, before=NOW - timedelta(days=1)) == 1
+    with session_scope(engine, world["a"]) as session:
+        assert repo.purge_user_sessions(session, world["a"], world["users"]["a"], before=NOW - timedelta(days=7)) == 1
+        # A user id of tenant A under tenant B's id deletes nothing.
+        assert repo.purge_user_sessions(session, world["b"], world["users"]["a"], before=NOW) == 0
+        with pytest.raises(ValueError):
+            repo.purge_user_sessions(session, None, world["users"]["a"], before=NOW)
+    assert count(engine, AuthLoginAttempt, AuthLoginAttempt.key_hash == key_a) == 1
+    assert count(engine, AuthLoginAttempt, AuthLoginAttempt.key_hash == key_b) == 2
+    assert count(engine, AuthSession, AuthSession.tenant_id == world["a"]) == 1
+    assert count(engine, AuthSession, AuthSession.tenant_id == world["b"]) == 2
+
+
+def test_nfkc_overlong_email_is_an_ordinary_failure(engine, hasher, ips, world, scopes):
+    email = "ﷺ" * 20 + "@a.example"  # 30 characters, but NFKC expands it beyond 320
+    assert len(email) <= 320 < len(service.normalize_email(email))
+    with pytest.raises(service.InvalidCredentials):
+        login(engine, hasher, ips, email=email)
+    assert scopes[0] == {"login_key": service.email_key(service.normalize_email(email))}
+    assert hasher.verify_calls == 1
