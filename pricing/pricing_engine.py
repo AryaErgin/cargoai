@@ -160,3 +160,11 @@ def price_quote(session: Session, request: PricingRequest, *, persist: bool = Fa
     if persist:
         _persist(session, request, result)
     return result
+
+
+def persist_result(session: Session, request: PricingRequest, result: QuoteResult) -> QuoteResult:
+    """Persist a PRICED result computed earlier with persist=False (sets result.quote_id)."""
+    if result.status != "PRICED" or result.quote_id is not None:
+        raise PricingError("Only an unsaved PRICED result can be persisted")
+    _persist(session, request, result)
+    return result

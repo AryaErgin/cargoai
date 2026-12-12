@@ -125,6 +125,31 @@ def test_customer_draft_selected_offer_only_and_no_supplier_data(sourcing_world,
         export_customer_eml(w.session, w.new_tenant("private-drafts"), draft.id)
 
 
+def test_repeated_customer_draft_with_same_content_returns_the_existing_draft(sourcing_world):
+    w = sourcing_world
+    q, line, rfq = offer(w)
+    accept(w, q, line)
+    approve(w, q)
+    select_offer(w.session, w.tenant_id, rfq.quote_request_id, q.id)
+    payload = {"language": "en", "acknowledged_warnings": ["RATE_SCOPE_INCOMPLETE"]}
+    first = create_customer_draft(w.session, w.tenant_id, rfq.quote_request_id, payload)
+    again = create_customer_draft(w.session, w.tenant_id, rfq.quote_request_id, payload)
+    assert first["existing"] is False and again["existing"] is True
+    assert {key: value for key, value in again.items() if key != "existing"} == {
+        key: value for key, value in first.items() if key != "existing"}
+    assert w.session.scalar(select(func.count()).select_from(CustomerQuotationDraft)) == 1
+    assert w.session.scalar(select(func.count()).select_from(Quote)) == 1  # no orphan priced quote either
+    # Different content (another language) is a new draft.
+    turkish = create_customer_draft(w.session, w.tenant_id, rfq.quote_request_id, {**payload, "language": "tr"})
+    assert turkish["existing"] is False and turkish["draft_id"] != first["draft_id"]
+    assert w.session.scalar(select(func.count()).select_from(CustomerQuotationDraft)) == 2
+    # A changed margin changes the body: a new draft, never the stale one.
+    create_pricing_rule(w.session, w.tenant_id, name="Higher margin", priority=200, mode="OCEAN_FCL",
+                        rule_type="FIXED_MARKUP", currency="USD", value=Decimal("45"), **w.lane("TRMER", "CNSHA"))
+    changed = create_customer_draft(w.session, w.tenant_id, rfq.quote_request_id, payload)
+    assert changed["existing"] is False and changed["sell_total"] != first["sell_total"]
+
+
 @pytest.mark.parametrize("text", ["Private Ocean", "rates@private.example", "CAI-RFQ-9X1", "cost 1.250,50",
                                   "cost 1'250.50", "cost 1 250,5000", "cost 1250.50"])
 def test_draft_blocks_sensitive_text_formats(text):

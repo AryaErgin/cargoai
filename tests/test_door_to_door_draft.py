@@ -97,6 +97,19 @@ def test_leak_sentinels_in_signature_are_caught(sourcing_world, sentinel):
     assert error.value.code == "CUSTOMER_DRAFT_LEAK"
 
 
+def test_repeated_d2d_draft_returns_the_existing_draft(sourcing_world):
+    w = sourcing_world
+    request, quote_id = _assembled(w)
+    payload = {"quote_id": str(quote_id), "language": "tr"}
+    first = create_d2d_customer_draft(w.session, w.tenant_id, request.id, payload)
+    again = create_d2d_customer_draft(w.session, w.tenant_id, request.id, payload)
+    assert (first["existing"], again["existing"]) == (False, True) and again["draft_id"] == first["draft_id"]
+    english = create_d2d_customer_draft(w.session, w.tenant_id, request.id, {**payload, "language": "en"})
+    assert english["existing"] is False
+    drafts = w.session.scalars(select(CustomerQuotationDraft).where(CustomerQuotationDraft.quote_request_id == request.id))
+    assert len(list(drafts)) == 2
+
+
 def test_guards(sourcing_world):
     w = sourcing_world
     request, quote_id = _assembled(w)

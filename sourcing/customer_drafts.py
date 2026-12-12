@@ -13,7 +13,7 @@ from database.models import (CarrierQuoteLine, CustomerQuotationDraft, InlandTar
 from database.repositories._scoped import create_owned, get_owned
 from database.repositories.carrier_reply_repository import get_carrier_quote
 from database.repositories.sourcing_repository import get_quote_request
-from pricing.pricing_engine import price_quote
+from pricing.pricing_engine import persist_result, price_quote
 from pricing.charge_scope import single_line
 from pricing.money import money
 from sourcing.customer_quote_template import (assert_customer_safe, assert_no_contact_details, render_customer_draft,
@@ -48,7 +48,8 @@ def create_customer_draft(session, tenant_id, quote_request_id, payload, *, chan
         raise InvalidTransition("The selected offer must identify one approved lane rate")
     rate = rates[0]
     pricing = _pricing_request(tenant_id, request).model_copy(update={"pinned_rate_id": rate.id})
-    result = price_quote(session, pricing, persist=True)
+    # Price without saving first: a repeated click with identical content returns the existing draft (no new Quote).
+    result = price_quote(session, pricing, persist=False)
     if result.status != "PRICED":
         error = SourcingConflict("The selected offer cannot price this shipment")
         error.code = result.status
@@ -84,6 +85,13 @@ def create_customer_draft(session, tenant_id, quote_request_id, payload, *, chan
     subject, body = render_customer_draft(form.language, tenant.quote_presentation, result, rate.charge_components or [],
         excluded, items, rate.valid_to, (rate.transit_days_min, rate.transit_days_max), free_time, signature)
     assert_customer_safe(subject + "\n" + body, forbidden)
+    response = {"subject": subject, "body": body, "sell_total": str(result.sell_total), "currency": result.currency,
+                "excluded_components": excluded, "warnings": result.warnings}
+    existing = _same_draft(session, tenant_id, request.id, "CARRIER_OFFER", f"customer_quote_{form.language}_v1",
+                           subject, body, form.acknowledged_warnings, carrier_quote_id=offer.id)
+    if existing:
+        return {"draft_id": str(existing.id), **response, "existing": True}
+    persist_result(session, pricing, result)
     priced_quote = get_owned(session, Quote, tenant_id, result.quote_id)
     priced_quote.quote_request_id, priced_quote.quote_valid_until = request.id, rate.valid_to
     draft = create_owned(session, CustomerQuotationDraft, tenant_id, {
@@ -92,8 +100,20 @@ def create_customer_draft(session, tenant_id, quote_request_id, payload, *, chan
         "acknowledged_warnings": form.acknowledged_warnings})
     record_event(session, tenant_id, "QUOTE_REQUEST", request.id, "CUSTOMER_DRAFT_CREATED", channel,
                  details={"draft_id": str(draft.id), "quote_id": str(result.quote_id)})
-    return {"draft_id": str(draft.id), "subject": subject, "body": body, "sell_total": str(result.sell_total),
-            "currency": result.currency, "excluded_components": excluded, "warnings": result.warnings}
+    return {"draft_id": str(draft.id), **response, "existing": False}
+
+
+def _same_draft(session, tenant_id, request_id, kind, template_version, subject, body, acknowledged, **keys):
+    """The newest saved draft with exactly this content, so a repeated click does not create another record."""
+    statement = select(CustomerQuotationDraft).where(
+        CustomerQuotationDraft.tenant_id == tenant_id, CustomerQuotationDraft.quote_request_id == request_id,
+        CustomerQuotationDraft.draft_kind == kind, CustomerQuotationDraft.template_version == template_version,
+        CustomerQuotationDraft.subject == subject, CustomerQuotationDraft.body == body,
+        *(getattr(CustomerQuotationDraft, key) == value for key, value in keys.items()))
+    for draft in session.scalars(statement.order_by(CustomerQuotationDraft.created_at.desc())):
+        if list(draft.acknowledged_warnings or []) == list(acknowledged):
+            return draft
+    return None
 
 
 class D2DDraftInput(BaseModel):
@@ -158,14 +178,19 @@ def create_d2d_customer_draft(session, tenant_id, quote_request_id, payload, *, 
                                      sell_by_group, items, snapshot["excluded"], quote.quote_valid_until, vat_note,
                                      signature, clearance_included=clearance)
     assert_customer_safe(subject + "\n" + body, forbidden)
+    response = {"subject": subject, "body": body, "sell_total": str(money(quote.sell_total)),
+                "currency": quote.currency, "excluded_components": snapshot["excluded"]}
+    existing = _same_draft(session, tenant_id, request.id, "DOOR_TO_DOOR", f"customer_quote_d2d_{form.language}_v1",
+                           subject, body, snapshot.get("acknowledged_warnings", []), quote_id=quote.id)
+    if existing:
+        return {"draft_id": str(existing.id), **response, "existing": True}
     draft = create_owned(session, CustomerQuotationDraft, tenant_id, {
         "quote_request_id": request.id, "draft_kind": "DOOR_TO_DOOR", "carrier_quote_id": None, "quote_id": quote.id,
         "language": form.language, "template_version": f"customer_quote_d2d_{form.language}_v1", "subject": subject,
         "body": body, "acknowledged_warnings": snapshot.get("acknowledged_warnings", [])})
     record_event(session, tenant_id, "QUOTE_REQUEST", request.id, "CUSTOMER_DRAFT_CREATED", channel,
                  details={"draft_id": str(draft.id), "quote_id": str(quote.id), "kind": "DOOR_TO_DOOR"})
-    return {"draft_id": str(draft.id), "subject": subject, "body": body, "sell_total": str(money(quote.sell_total)),
-            "currency": quote.currency, "excluded_components": snapshot["excluded"]}
+    return {"draft_id": str(draft.id), **response, "existing": False}
 
 
 def export_customer_eml(session, tenant_id, draft_id):
