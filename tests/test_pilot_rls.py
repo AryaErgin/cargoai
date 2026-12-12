@@ -42,6 +42,154 @@ def test_pilot_mode_requires_postgresql(monkeypatch):
         engine.dispose()
 
 
+# --- auth_session_scope (plan Q8, T3.2): validation and the transaction auth branch, no PostgreSQL needed ---
+
+HEX = "ab" * 32
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"token_hash": "zz" * 32}, "64 lowercase hex"),
+    ({"token_hash": "AB" * 32}, "64 lowercase hex"),
+    ({"login_key": HEX[:-1]}, "64 lowercase hex"),
+    ({"login_key": HEX + "\n"}, "64 lowercase hex"),
+    ({"login_email": "a" * 321}, "login email"),
+    ({"login_email": ""}, "login email"),
+    ({"login_email": "ops@a.example\x00"}, "login email"),
+    ({"tenant_id": uuid4()}, "together"),
+    ({"user_id": uuid4()}, "together"),
+    ({"tenant_id": str(uuid4()), "user_id": uuid4()}, "UUIDs"),
+    ({}, "at least one key"),
+])
+def test_auth_scope_rejects_invalid_keys_before_connecting(monkeypatch, kwargs, message):
+    from sqlalchemy import event
+    from database.session import auth_session_scope
+    engine = build_engine("sqlite://")
+    connects = []
+    event.listen(engine, "checkout", lambda *a: connects.append(1))
+    try:
+        for flag in ("0", "1"):
+            monkeypatch.setenv("CARGOAI_PILOT_RLS", flag)
+            with pytest.raises(PilotIsolationError, match=message):
+                with auth_session_scope(engine, **kwargs):
+                    pytest.fail("the scope must not open")
+        assert connects == []
+    finally:
+        engine.dispose()
+
+
+def test_auth_scope_is_a_plain_session_on_sqlite(monkeypatch):
+    from database.session import auth_session_scope
+    monkeypatch.setenv("CARGOAI_PILOT_RLS", "0")
+    engine = build_engine("sqlite://")
+    tenant, user = uuid4(), uuid4()
+    try:
+        with auth_session_scope(engine, login_email="a" * 320, login_key=HEX) as session:
+            assert session.scalar(text("SELECT 1")) == 1
+            assert session.info["cargoai_tenant"] is None
+            assert session.info["cargoai_auth"] == {"user_id": None, "login_email": "a" * 320, "login_key": HEX,
+                                                    "token_hash": None}
+        with auth_session_scope(engine, tenant_id=tenant, user_id=user) as session:
+            assert session.info["cargoai_tenant"] == tenant and session.info["cargoai_auth"]["user_id"] == user
+        # Pilot RLS still refuses SQLite.
+        monkeypatch.setenv("CARGOAI_PILOT_RLS", "1")
+        with pytest.raises(PilotIsolationError, match="requires PostgreSQL"), \
+                auth_session_scope(engine, token_hash=HEX) as session:
+            session.execute(text("SELECT 1"))
+    finally:
+        engine.dispose()
+
+
+class _PilotConnection:
+    """A verified pilot connection: records the settings statement instead of running it."""
+
+    def __init__(self):
+        self.dialect = SimpleNamespace(name="postgresql")
+        self.executed = []
+
+    def exec_driver_sql(self, sql):
+        return SimpleNamespace(one=lambda: ("demo_app", "demo_app"))
+
+    def execute(self, statement, params=None):
+        self.executed.append((" ".join(str(statement).split()), params))
+
+
+@pytest.fixture
+def verified_pilot(monkeypatch):
+    import database.pilot_rls as rls
+    monkeypatch.setenv("CARGOAI_PILOT_RLS", "1")
+    monkeypatch.delenv("CARGOAI_DB_MAINTENANCE", raising=False)
+    monkeypatch.setattr(rls, "_state", lambda conn: [{"relname": n, "relrowsecurity": True, "relforcerowsecurity": True,
+                                                      "active": True, "fences": sorted(rls.AUTH_FENCES.get(n, {
+                                                          rls.FENCE, rls.FENCE + "_update", rls.FENCE + "_delete"}))}
+                                                     for n in rls.PROTECTED_TABLES])
+    monkeypatch.setattr(rls, "_role_is_unsafe", lambda conn, role: False)
+    return rls
+
+
+def test_pilot_transaction_without_auth_or_tenant_is_refused(verified_pilot):
+    connection = _PilotConnection()
+    with pytest.raises(PilotIsolationError, match="verified tenant"):
+        verified_pilot.begin_tenant_transaction(connection, None)
+    with pytest.raises(PilotIsolationError, match="verified tenant"):
+        verified_pilot.begin_tenant_transaction(connection, "not-a-uuid")
+    assert connection.executed == []
+    tenant = uuid4()
+    verified_pilot.begin_tenant_transaction(connection, tenant)
+    (sql, params), = connection.executed
+    assert "cargoai.tenant_id" in sql and "cargoai.login_email" not in sql and params == {"tenant": str(tenant)}
+
+
+def test_pilot_auth_transaction_sets_all_five_settings(verified_pilot):
+    connection = _PilotConnection()
+    verified_pilot.begin_tenant_transaction(connection, None, auth={"token_hash": HEX})
+    tenant, user = uuid4(), uuid4()
+    verified_pilot.begin_tenant_transaction(connection, tenant, auth={"user_id": user})
+    verified_pilot.begin_tenant_transaction(connection, None, auth={"login_email": "ops@a.example", "login_key": HEX})
+    for sql, _ in connection.executed:
+        for name in ("search_path", "cargoai.tenant_id", "cargoai.auth_user_id", "cargoai.login_email",
+                     "cargoai.session_token_hash", "cargoai.login_key"):
+            assert f"set_config('{name}'" in sql
+        assert sql.count(",true)") == 6  # transaction-local only
+    assert [params for _, params in connection.executed] == [
+        {"tenant": "", "user": "", "email": "", "token": HEX, "key": ""},
+        {"tenant": str(tenant), "user": str(user), "email": "", "token": "", "key": ""},
+        {"tenant": "", "user": "", "email": "ops@a.example", "token": "", "key": HEX}]
+
+
+def test_pilot_auth_transaction_revalidates_and_checks_the_role(verified_pilot, monkeypatch):
+    connection = _PilotConnection()
+    with pytest.raises(PilotIsolationError, match="together"):
+        verified_pilot.begin_tenant_transaction(connection, uuid4(), auth={"token_hash": HEX})
+    with pytest.raises(PilotIsolationError, match="64 lowercase hex"):
+        verified_pilot.begin_tenant_transaction(connection, None, auth={"token_hash": "AB" * 32})
+    monkeypatch.setattr(verified_pilot, "_role_is_unsafe", lambda conn, role: True)
+    with pytest.raises(PilotIsolationError, match="non-owner"):
+        verified_pilot.begin_tenant_transaction(connection, None, auth={"token_hash": HEX})
+    monkeypatch.setattr(verified_pilot, "_role_is_unsafe", lambda conn, role: False)
+    monkeypatch.setattr(verified_pilot, "_state", lambda conn: [])
+    with pytest.raises(PilotIsolationError, match="incomplete"):
+        verified_pilot.begin_tenant_transaction(connection, None, auth={"token_hash": HEX})
+    assert connection.executed == []
+
+
+def test_session_passes_the_auth_dict_to_the_transaction(monkeypatch):
+    import database.pilot_rls as rls
+    from database.session import auth_session_scope
+    seen = []
+    monkeypatch.setattr(rls, "begin_tenant_transaction", lambda conn, tenant, auth=None: seen.append((tenant, auth)))
+    engine = build_engine("sqlite://")
+    tenant, user = uuid4(), uuid4()
+    try:
+        with auth_session_scope(engine, tenant_id=tenant, user_id=user) as session:
+            session.execute(text("SELECT 1"))
+        with session_scope(engine, tenant) as session:
+            session.execute(text("SELECT 1"))
+    finally:
+        engine.dispose()
+    assert seen == [(tenant, {"user_id": user, "login_email": None, "login_key": None, "token_hash": None}),
+                    (tenant, None)]
+
+
 @pytest.fixture(scope="module")
 def postgres():
     binaries = os.environ.get("CARGOAI_TEST_PG_BIN")

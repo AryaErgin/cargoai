@@ -1,6 +1,7 @@
 """Explicit PostgreSQL provisioning and transaction checks for authenticated pilot tenants."""
 import argparse
 import os
+import re
 from uuid import UUID
 
 from sqlalchemy import text
@@ -183,7 +184,31 @@ def _policy_set_complete(state):
     return True
 
 
-def begin_tenant_transaction(connection, tenant_id):
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+MAX_LOGIN_EMAIL_LENGTH = 320
+AUTH_SCOPE_KEYS = ("user_id", "login_email", "login_key", "token_hash")
+
+
+def validate_auth_scope(*, tenant_id=None, user_id=None, login_email=None, login_key=None, token_hash=None):
+    """Check an auth scope before any connection is opened (every mode, SQLite included).
+
+    Returns the auth dict stored in `session.info["cargoai_auth"]`; raises PilotIsolationError otherwise."""
+    if (tenant_id is None) != (user_id is None):
+        raise PilotIsolationError("An auth scope needs the tenant and the user together")
+    if tenant_id is not None and not (isinstance(tenant_id, UUID) and isinstance(user_id, UUID)):
+        raise PilotIsolationError("The auth scope tenant and user must be UUIDs")
+    if login_email is not None and not (isinstance(login_email, str) and 0 < len(login_email) <= MAX_LOGIN_EMAIL_LENGTH
+                                        and "\x00" not in login_email):
+        raise PilotIsolationError("Invalid login email for an auth scope")
+    for value in (login_key, token_hash):
+        if value is not None and not (isinstance(value, str) and _HEX64.fullmatch(value)):
+            raise PilotIsolationError("Auth scope keys must be 64 lowercase hex characters")
+    if tenant_id is None and login_email is None and login_key is None and token_hash is None:
+        raise PilotIsolationError("An auth scope needs at least one key")
+    return {"user_id": user_id, "login_email": login_email, "login_key": login_key, "token_hash": token_hash}
+
+
+def begin_tenant_transaction(connection, tenant_id, auth=None):
     required = enabled()
     if connection.dialect.name != "postgresql":
         if required:
@@ -202,17 +227,33 @@ def begin_tenant_transaction(connection, tenant_id):
             raise PilotIsolationError("The protected database requires CARGOAI_PILOT_RLS=1 for the application "
                                       "or CARGOAI_DB_MAINTENANCE=1 with the maintenance role")
         return
-    if not isinstance(tenant_id, UUID):
+    if auth is not None:
+        # Re-checked here: the transaction must never run with settings that were not validated.
+        auth = validate_auth_scope(tenant_id=tenant_id, **{key: auth.get(key) for key in AUTH_SCOPE_KEYS})
+    elif not isinstance(tenant_id, UUID):
         raise PilotIsolationError("A verified tenant UUID is required for a pilot transaction")
     role, login = connection.exec_driver_sql("SELECT current_user, session_user").one()
     if role != login or _role_is_unsafe(connection, role):
         raise PilotIsolationError("The application needs a dedicated non-owner role without elevated privileges")
     if not _policy_set_complete(state):
         raise PilotIsolationError("The pilot tenant policy set is incomplete")
+    if auth is None:
+        connection.execute(text("""
+            SELECT pg_catalog.set_config('search_path','pg_catalog,public,pg_temp',true),
+                   pg_catalog.set_config('cargoai.tenant_id',:tenant,true)
+        """), {"tenant": str(tenant_id)})
+        return
+    # All five settings every time; unset keys are '' so nothing survives on a pooled connection.
     connection.execute(text("""
         SELECT pg_catalog.set_config('search_path','pg_catalog,public,pg_temp',true),
-               pg_catalog.set_config('cargoai.tenant_id',:tenant,true)
-    """), {"tenant": str(tenant_id)})
+               pg_catalog.set_config('cargoai.tenant_id',:tenant,true),
+               pg_catalog.set_config('cargoai.auth_user_id',:user,true),
+               pg_catalog.set_config('cargoai.login_email',:email,true),
+               pg_catalog.set_config('cargoai.session_token_hash',:token,true),
+               pg_catalog.set_config('cargoai.login_key',:key,true)
+    """), {"tenant": str(tenant_id) if tenant_id is not None else "",
+          "user": str(auth["user_id"]) if auth["user_id"] is not None else "",
+          "email": auth["login_email"] or "", "token": auth["token_hash"] or "", "key": auth["login_key"] or ""})
 
 
 def provision(connection, role):

@@ -57,11 +57,27 @@ def session_scope(engine=None, tenant_id=None):
             yield session
 
 
+@contextmanager
+def auth_session_scope(engine, *, tenant_id=None, user_id=None, login_email=None, login_key=None, token_hash=None):
+    """Pilot login unit of work. Under pilot RLS the auth tables are visible only through these keys: a normalized
+    login email, the SHA-256 login key, a session token hash, or the resolved tenant + user (plan Q8, 6.2).
+
+    The keys are validated before any session or connection is opened, in every mode. On SQLite and on
+    PostgreSQL without pilot RLS this is an ordinary session (scoped to `tenant_id` when given)."""
+    from database.pilot_rls import validate_auth_scope
+    auth = validate_auth_scope(tenant_id=tenant_id, user_id=user_id, login_email=login_email, login_key=login_key,
+                               token_hash=token_hash)
+    factory = sessionmaker(engine, expire_on_commit=False, info={"cargoai_tenant": tenant_id, "cargoai_auth": auth})
+    with factory() as session:
+        with session.begin():
+            yield session
+
+
 @event.listens_for(Session, "after_begin")
 def set_database_tenant(session, transaction, connection):
     if transaction.parent is None:
         from database.pilot_rls import begin_tenant_transaction
-        begin_tenant_transaction(connection, session.info.get("cargoai_tenant"))
+        begin_tenant_transaction(connection, session.info.get("cargoai_tenant"), auth=session.info.get("cargoai_auth"))
 
 
 @event.listens_for(Session, "before_flush")
