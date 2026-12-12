@@ -336,3 +336,11 @@ def test_old_sessions_purged_at_login(engine, hasher, ips, world):
     login(engine, hasher, ips, now=NOW - timedelta(days=1))
     login(engine, hasher, ips)
     assert count(engine, AuthSession) == 2
+
+
+def test_login_rotation_revokes_a_cookie_of_another_tenant(engine, hasher, ips, world):
+    other = login(engine, hasher, ips, "ops@b.example").token
+    login(engine, hasher, ips, old_token=other)
+    with pytest.raises(service.SessionRejected) as error:
+        service.resolve_session(engine, other, now=NOW)
+    assert error.value.reason == "REVOKED" and error.value.tenant_id == world["b"]

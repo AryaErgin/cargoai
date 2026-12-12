@@ -123,7 +123,6 @@ def login(engine, email: str, password: str, *, client_ip: str, old_token: str |
         if tenant_active:
             user = repo.get_user(session, tenant_id, user_id)
             user.last_login_at = now
-            _revoke_presented(session, old_token, now)
             row = repo.create_session(session, tenant_id, user_id=user_id, token_hash=token_hash(raw_token),
                                       now=now, expires_at=expires_at)
             result = LoginResult(token=raw_token, session_id=row.id, user_id=user_id, tenant_id=tenant_id,
@@ -133,6 +132,8 @@ def login(engine, email: str, password: str, *, client_ip: str, old_token: str |
         _fail(engine, key, client_ip, ip_window, now, "TENANT_INACTIVE", user_id, tenant_id)
     with session_scope(engine) as session:
         repo.clear_failures(session, EMAIL_KEY, key)
+        # Pre-tenant step like logout: the presented cookie may belong to another tenant's session.
+        _revoke_presented(session, old_token, now)
     audit.emit("login_succeeded", user_id=user_id, tenant_id=tenant_id, session_id=result.session_id)
     return result
 
