@@ -292,6 +292,10 @@ def test_other_tenants_rows_requests_and_offers_are_invisible(sourcing_world):
     with pytest.raises(SourcingNotFound):
         d2d.preview(w.session, w.tenant_id, request.id,
                     {"overrides": {"FREIGHT": {"kind": "CARRIER_OFFER", "id": str(uuid4())}}})
+    foreign_rate = _stored_rate(w, other)
+    with pytest.raises(SourcingNotFound):
+        d2d.preview(w.session, w.tenant_id, request.id,
+                    {"overrides": {"FREIGHT": {"kind": "RATE", "id": str(foreign_rate.id)}}})
     with pytest.raises(SourcingNotFound):
         d2d.preview(w.session, other, request.id, {})
     # The other tenant's cheaper row is never matched for this tenant.
@@ -337,3 +341,18 @@ def test_zero_stored_charge_is_skipped_not_a_crash(sourcing_world):
     preview = d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"]})
     assert preview["status"] == "PRICED" and preview["buy_total"] == "4063.80"
     assert not any(line["charge_code"] == "ISPS" for line in preview["lines"])
+
+
+def test_dangerous_goods_leaves_stored_components_missing_instead_of_failing(sourcing_world):
+    w = sourcing_world
+    _world(w)
+    request = _request(w)
+    request.dangerous_goods = True
+    w.session.flush()
+    preview = d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"]})
+    parts = _by(preview)
+    assert parts["FREIGHT"]["status"] == "MISSING" and parts["PICKUP"]["status"] == "PRICED"
+    assert ("STORED_RATE_NOT_APPLICABLE", "INFO") in {(i["code"], i["severity"]) for i in preview["issues"]}
+    with pytest.raises(InvalidSourcingRequest):
+        d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"], "overrides": {
+            "FREIGHT": {"kind": "RATE", "id": str(_stored_rate(w).id)}}})

@@ -128,7 +128,10 @@ class _Resolver:
         try:
             result = price_quote(self.session, request, persist=False)
         except InvalidPricingRequest as error:
-            raise InvalidSourcingRequest(str(error)) from None
+            if rate_id is not None:
+                raise InvalidSourcingRequest(str(error)) from None
+            # Automatic path: the shipment cannot use stored rates (e.g. dangerous goods); other sources still may.
+            return None, "STORED_RATE_NOT_APPLICABLE"
         except PricingError:
             return None, "STORED_RATE_UNUSABLE"
         if result.status != "PRICED":
@@ -287,6 +290,8 @@ class _Resolver:
             elif override.kind == "CARRIER_OFFER":
                 found, detail = self.offer_charges(override.id, name, explicit=True)
             else:
+                if not self.session.scalar(scoped_statement(Rate, self.tenant_id).where(Rate.id == override.id)):
+                    raise SourcingNotFound()
                 stored, code = self._price(override.id)
                 if not stored or not stored["charges"].get(name):
                     raise InvalidSourcingRequest("The rate cannot price this component", metadata={"code": code})

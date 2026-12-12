@@ -155,3 +155,11 @@ def test_allocate_rounds_cumulatively():
     shares = allocate([("a", D("1")), ("b", D("1")), ("c", D("1"))], D("100.00"))
     assert shares == {"a": D("33.33"), "b": D("33.34"), "c": D("33.33")} and sum(shares.values()) == D("100.00")
     assert allocate([("a", D("0"))], D("5")) == {}
+
+
+@pytest.mark.parametrize("rule", [_rule("FIXED_MARKUP", "50"), _rule("PERCENT_MARKUP", "5", "USD"),
+                                  _rule("DISCOUNT", "120")])
+def test_invalid_rule_configuration_is_blocking(rule):
+    result = assemble(_golden(), container_count=2, fx=FakeFX(), rules=[rule])
+    assert result.status == "BLOCKED" and result.sell_total is None
+    assert ("PRICING_RULE_INVALID", "BLOCKING") in {(i["code"], i["severity"]) for i in result.issues}

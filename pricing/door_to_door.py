@@ -15,7 +15,7 @@ offer, stored rate, service fee); this module only converts, totals and applies 
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 
-from pricing.exceptions import MissingFX
+from pricing.exceptions import MissingFX, PricingError
 from pricing.money import HUNDRED, PRECISION, ZERO, money
 from pricing.pricing_engine import apply_rules
 
@@ -168,6 +168,11 @@ def assemble(components, *, container_count, fx, rules=()) -> D2DResult:
     except MissingFX as error:
         issues.append(_issue("FX_MISSING", "BLOCKING", component=None,
                              currency=(error.metadata or {}).get("base_currency")))
+        result.fx_conversions = fx.metadata()
+        return result
+    except PricingError:
+        # Unsafe rule configuration (negative value, fixed rule without currency, ...): never price with it.
+        issues.append(_issue("PRICING_RULE_INVALID", "BLOCKING"))
         result.fx_conversions = fx.metadata()
         return result
     result.status = "PRICED"
