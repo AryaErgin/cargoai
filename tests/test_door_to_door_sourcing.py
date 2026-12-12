@@ -325,3 +325,15 @@ def test_selected_offer_beats_stored_sources_and_override_beats_offer(sourcing_w
         "FREIGHT": {"kind": "RATE", "id": str(_stored_rate(w).id)}}})
     assert _by(overridden)["FREIGHT"]["source_kind"] == "STORED_RATE"
     assert _by(overridden)["FREIGHT"]["buy_amount"] == "2400.00"
+
+
+def test_zero_stored_charge_is_skipped_not_a_crash(sourcing_world):
+    w = sourcing_world
+    rate, *_ = _world(w)
+    charge = w.session.scalar(select(ChargeType).where(ChargeType.canonical_code == "ISPS"))
+    create_rate_charge(w.session, w.tenant_id, rate_id=rate.id, charge_type_id=charge.id, amount=D("0"),
+                       currency="USD", basis="PER_CONTAINER")
+    request = _request(w)
+    preview = d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"]})
+    assert preview["status"] == "PRICED" and preview["buy_total"] == "4063.80"
+    assert not any(line["charge_code"] == "ISPS" for line in preview["lines"])

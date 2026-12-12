@@ -135,6 +135,8 @@ class _Resolver:
             return None, f"STORED_RATE_{result.status}"
         by_component, unresolved = {}, []
         for line in result.line_items:
+            if not line.source_total_amount:
+                continue  # a zero charge (e.g. THC 0, or a percentage of an empty base) costs nothing
             component = self._stored_component(line.charge_type, line.category)
             if component is None:
                 unresolved.append(line.charge_type)
