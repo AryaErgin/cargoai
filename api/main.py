@@ -1,5 +1,3 @@
-import os
-
 from fastapi import FastAPI, HTTPException, Depends
 from uuid import UUID
 from api.access import local_demo_tenant
@@ -8,6 +6,7 @@ from api.quote_view import customer_quote
 from api.lookups import router as lookups_router
 from database.models import Tenant
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import text as sql_text
 
@@ -27,6 +26,8 @@ from api.operator_inland import router as inland_router
 from api.operator_offers import router as offers_router
 from api.operator_reminders import router as reminders_router
 from api.operator_road import router as road_router
+from api.auth_routes import AuthStatusError, auth_status_handler, pilot_mode, router as auth_router
+from auth.config import check_startup
 
 
 from database.pilot_rls import maintenance
@@ -34,6 +35,8 @@ from database.pilot_rls import maintenance
 # The maintenance login bypasses row security; it is for host tools only and never serves HTTP.
 if maintenance():
     raise RuntimeError("CARGOAI_DB_MAINTENANCE=1 is for host maintenance tools; unset it before starting the API")
+# Pilot login vs local demo, pilot login vs pilot RLS (open question Q8) and a single exact CORS origin.
+frontend_origin = check_startup()
 
 MAX_INPUT_LENGTH = 20_000
 
@@ -47,25 +50,39 @@ app.include_router(offers_router)
 app.include_router(reminders_router)
 app.include_router(road_router)
 app.include_router(inland_router)
+app.include_router(auth_router)
+app.add_exception_handler(AuthStatusError, auth_status_handler)
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+NO_STORE_PREFIXES = ("/internal/", "/auth/")
+
+
+@app.middleware("http")
+async def pilot_origin_check(request, call_next):
+    # Pilot mode only: cookie-authenticated state changes (and login itself) need the exact frontend Origin.
+    if (request.method in UNSAFE_METHODS and request.url.path.startswith(NO_STORE_PREFIXES)
+            and request.headers.get("origin") != frontend_origin and pilot_mode()):
+        return JSONResponse(status_code=403, content={"status": "ORIGIN_REJECTED"},
+                            headers={"Cache-Control": "no-store"})
+    return await call_next(request)
 
 
 @app.middleware("http")
 async def operator_cache_control(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/internal/"):
+    if request.url.path.startswith(NO_STORE_PREFIXES):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
-frontend_origin = os.environ.get(
-    "CARGOAI_FRONTEND_ORIGIN", "http://localhost:3000"
-)
+# Credentials are allowed in every mode: the frontend sends credentialed /internal and /auth fetches, which a
+# browser rejects without Access-Control-Allow-Credentials. The demo sets no cookies, so nothing changes there.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[frontend_origin],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
-    allow_credentials=False,
+    allow_credentials=True,
 )
 app.add_middleware(RequestLoggingMiddleware)
 
