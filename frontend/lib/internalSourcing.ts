@@ -97,7 +97,7 @@ export type ReplyDocument = ReturnType<typeof documentShape>;
 
 const d2dStatus = choice(["PRICED","MISSING","EXCLUDED","OUT_OF_SCOPE"]);
 const d2dCandidate = shape({row_id: id, family: str, version_no: integer, place_text: str, weight_max_kg: nullable(str),
-  amount: str, currency: str, basis: str});
+  amount: str, currency: str, basis: str, shipment_cost: optional(str), cheapest: optional(bool)});
 const d2dComponent = shape({component: choice(components), status: d2dStatus,
   source_kind: nullable(choice(["TARIFF","CARRIER_OFFER","STORED_RATE"])), buy_amount: amount, sell_amount: amount,
   source_label: optional(str), override: optional(bool), candidates: optional(list(d2dCandidate))});

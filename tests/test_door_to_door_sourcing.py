@@ -203,11 +203,28 @@ def test_ambiguous_places_list_candidates_and_operator_pick_prices(sourcing_worl
     pickup = _by(preview)["PICKUP"]
     assert pickup["status"] == "MISSING" and len(pickup["candidates"]) == 3
     assert ("HAULAGE_PLACE_AMBIGUOUS", "ACK") in {(i["code"], i["severity"]) for i in preview["issues"]}
+    # Ranked cheapest first by shipment cost in the quote currency; only the cheapest is flagged, none is chosen.
+    assert [(D(c["amount"]), c["shipment_cost"], c["cheapest"]) for c in pickup["candidates"]] == [
+        (D("14000"), "840.00", True), (D("15000"), "900.00", False), (D("15500"), "930.00", False)]
+    assert pickup["candidates"][0]["family"] == "Trucker B"
     picked = d2d.preview(w.session, w.tenant_id, request.id, {
         "excluded": ["DELIVERY"], "overrides": {"PICKUP": {"kind": "TARIFF_ROW", "id": str(rows[1].id)}}})
     pickup = _by(picked)["PICKUP"]
     assert pickup["status"] == "PRICED" and pickup["override"] is True and pickup["buy_amount"] == "930.00"
     assert "HAULAGE_PLACE_AMBIGUOUS" not in {i["code"] for i in picked["issues"]}
+
+
+def test_candidates_without_fx_are_listed_last_and_never_flagged(sourcing_world):
+    w = sourcing_world
+    _stored_rate(w)
+    _fee(w)
+    _tariff(w, [("gebze kocaeli", "15000", None)])
+    _tariff(w, [("gebze kocaeli", "14000", None)], name="Trucker B")
+    request = _request(w)
+    preview = d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"]})
+    candidates = _by(preview)["PICKUP"]["candidates"]
+    assert len(candidates) == 2
+    assert all(c["shipment_cost"] is None and c["cheapest"] is False for c in candidates)
 
 
 @pytest.mark.parametrize("weight,expected", [(None, None), ("30000", "750.00"), ("50000", "900.00"),

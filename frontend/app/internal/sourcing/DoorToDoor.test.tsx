@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {afterEach,expect,it,vi} from "vitest";
 import DoorToDoor from "./DoorToDoor";
 
@@ -11,8 +11,8 @@ const base={component:"FREIGHT",status:"PRICED",source_kind:"STORED_RATE",buy_am
 const ambiguous={status:"BLOCKED",currency:"USD",buy_total:null,sell_total:null,excluded:["DUTIES_AND_TAXES"],valid_until:null,
   preview_token:"a".repeat(64),
   components:[{component:"PICKUP",status:"MISSING",source_kind:null,buy_amount:null,sell_amount:null,candidates:[
-    {row_id:"row1",family:"Trucker A",version_no:2,place_text:"Gebze",weight_max_kg:null,amount:"15000.000000",currency:"TRY",basis:"PER_CONTAINER"},
-    {row_id:"row2",family:"Trucker B",version_no:1,place_text:"Gebze OSB",weight_max_kg:"28000.000",amount:"15500.000000",currency:"TRY",basis:"PER_CONTAINER"}]},
+    {row_id:"row1",family:"Trucker A",version_no:2,place_text:"Gebze",weight_max_kg:null,amount:"15000.000000",currency:"TRY",basis:"PER_CONTAINER",shipment_cost:"900.00",cheapest:true},
+    {row_id:"row2",family:"Trucker B",version_no:1,place_text:"Gebze OSB",weight_max_kg:"28000.000",amount:"15500.000000",currency:"TRY",basis:"PER_CONTAINER",shipment_cost:"930.00",cheapest:false}]},
     base,{component:"ORIGIN",status:"OUT_OF_SCOPE",source_kind:null,buy_amount:null,sell_amount:null}],
   issues:[{code:"HAULAGE_PLACE_AMBIGUOUS",severity:"ACK",params:{component:"PICKUP"}},
     {code:"COMPONENT_MISSING",severity:"BLOCKING",params:{component:"PICKUP"}}]};
@@ -33,7 +33,11 @@ it("shows sources, lets the operator pick an ambiguous tariff row, acknowledges 
   await screen.findByText("Missing");
   expect(screen.getByText("Out of scope")).toBeTruthy();
   expect(screen.getByText("Stored rate",{selector:"span"})).toBeTruthy();
-  expect(screen.getByRole("list",{name:"Tariff rows for pickup"}).children.length).toBe(2);
+  const rows=screen.getByRole("list",{name:"Tariff rows for pickup"});
+  expect(rows.children.length).toBe(2);
+  expect(rows.children[0].textContent).toContain("900.00 USD for this shipment");
+  expect(within(rows.children[0] as HTMLElement).getByText("Cheapest")).toBeTruthy();
+  expect(within(rows.children[1] as HTMLElement).queryByText("Cheapest")).toBeNull();
   expect(btn("Assemble quote").disabled).toBe(true);
   expect(screen.getByText(/component missing/)).toBeTruthy();
   fireEvent.click(btn("Pick tariff row Trucker B v1 Gebze OSB"));

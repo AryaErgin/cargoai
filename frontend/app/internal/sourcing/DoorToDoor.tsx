@@ -7,10 +7,12 @@ const SOURCE: Record<string, string> = {TARIFF: "Tariff", CARRIER_OFFER: "Carrie
 const STATUS: Record<string, string> = {MISSING: "Missing", EXCLUDED: "Excluded", OUT_OF_SCOPE: "Out of scope"};
 export const badge = (c: D2DComponent) => c.status === "PRICED" ? SOURCE[c.source_kind ?? ""] ?? "Priced" : STATUS[c.status];
 
-function Candidates({c, pick}: {c: D2DComponent; pick: (row: string) => void}) {
+function Candidates({c, currency, pick}: {c: D2DComponent; currency: string; pick: (row: string) => void}) {
   if (!c.candidates?.length) return null;
   return <ul aria-label={`Tariff rows for ${human(c.component)}`}>{c.candidates.map(row => <li key={row.row_id}>
     {row.family} v{row.version_no} · {row.place_text}{row.weight_max_kg ? ` · ≤ ${row.weight_max_kg} kg` : ""} · {row.amount} {row.currency} {human(row.basis)}
+    {row.shipment_cost ? ` · ${row.shipment_cost} ${currency} for this shipment` : ""}
+    {row.cheapest && <>{" "}<span className="op-badge op-badge-ok">Cheapest</span></>}
     {" "}<button aria-label={`Pick tariff row ${row.family} v${row.version_no} ${row.place_text}`}
       onClick={() => pick(row.row_id)}>Pick tariff row</button></li>)}</ul>;
 }
@@ -43,7 +45,7 @@ export default function DoorToDoor({requestId}: {requestId: string}) {
       <th>Sell ({data.currency})</th><th>Actions</th></tr></thead>
       <tbody>{data.components.map(c => <tr key={c.component}><td>{human(c.component)}</td>
         <td><span className={"op-badge op-badge-" + c.status.toLowerCase()}>{badge(c)}</span>
-          {c.source_label && <small>{c.source_label}</small>}<Candidates c={c} pick={row => pick(c.component, row)}/></td>
+          {c.source_label && <small>{c.source_label}</small>}<Candidates c={c} currency={data.currency} pick={row => pick(c.component, row)}/></td>
         <td>{c.buy_amount ?? "—"}</td><td>{c.sell_amount ?? "—"}</td>
         <td>{c.status !== "OUT_OF_SCOPE" && <label className="op-check"><input type="checkbox"
           checked={choice.excluded.includes(c.component)} onChange={e => exclude(c.component, e.target.checked)}/>Mark excluded</label>}

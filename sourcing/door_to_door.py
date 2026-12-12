@@ -30,8 +30,8 @@ from database.repositories.carrier_reply_repository import get_carrier_quote
 from database.repositories.sourcing_repository import get_quote_request
 from pricing.charge_scope import DELIVERY, PICKUP, charge_scope
 from pricing.door_to_door import COMPONENT_ORDER, ChargeInput, ComponentInput, assemble as assemble_components
-from pricing.door_to_door import margin_percent
-from pricing.exceptions import AmbiguousPricingRule, InvalidPricingRequest, PricingError
+from pricing.door_to_door import PER_UNIT, margin_percent
+from pricing.exceptions import AmbiguousPricingRule, InvalidPricingRequest, MissingFX, PricingError
 from pricing.fx_service import FXService
 from pricing.money import money
 from pricing.pricing_engine import price_quote
@@ -94,6 +94,7 @@ class _Resolver:
                                       has_delivery_address=bool(request.delivery_address)).components)
         self.issues, self.valid_to, self.details = [], [], {}
         self._stored = None
+        self._fx_service = None
 
     def _once(self, item):
         if item not in self.issues:
@@ -266,10 +267,12 @@ class _Resolver:
                 chosen.extend((family, version, r) for r in pick)
         if len(chosen) == 1 and not unknown_weight:
             return self._row_component(side, *chosen[0])
-        candidates = [{"row_id": str(r.id), "family": f.name, "version_no": v.version_no, "place_text": r.place_text,
-                       "weight_max_kg": str(r.weight_max_kg) if r.weight_max_kg is not None else None,
-                       "amount": str(r.amount), "currency": r.currency, "basis": r.basis}
-                      for f, v, r in chosen + unknown_weight]
+        candidates = self._ranked([{"row_id": str(r.id), "family": f.name, "version_no": v.version_no,
+                                    "place_text": r.place_text,
+                                    "weight_max_kg": str(r.weight_max_kg) if r.weight_max_kg is not None else None,
+                                    "amount": str(r.amount), "currency": r.currency, "basis": r.basis,
+                                    "_cost": self._shipment_cost(r)}
+                                   for f, v, r in chosen + unknown_weight])
         if unknown_weight:
             self.issues.append(_issue("HAULAGE_WEIGHT_UNKNOWN", "ACK", component=side))
         if len(chosen) > 1:
@@ -278,6 +281,32 @@ class _Resolver:
             self.issues.append(_issue("HAULAGE_WEIGHT_ABOVE_BANDS" if above else "HAULAGE_NO_TARIFF", "INFO",
                                       component=side))
         return None, {"candidates": candidates} if candidates else {}
+
+    def _shipment_cost(self, row):
+        """Shipment cost of one tariff row in the quote currency, for ranking only; None when FX is missing."""
+        units = self.request.container_count if row.basis in PER_UNIT else 1
+        try:
+            return money(self._fx().convert(row.amount * units, row.currency))
+        except (MissingFX, PricingError):
+            return None
+
+    def _fx(self):
+        if self._fx_service is None:
+            self._fx_service = FXService(self.session, self.tenant_id, self.request.effective_date,
+                                         self.request.requested_currency)
+        return self._fx_service
+
+    @staticmethod
+    def _ranked(candidates):
+        """Cheapest first; rows without a comparable cost go last. The operator still picks: nothing is chosen."""
+        candidates.sort(key=lambda c: (c["_cost"] is None, c["_cost"] or 0))
+        costs = [c["_cost"] for c in candidates if c["_cost"] is not None]
+        cheapest = min(costs) if costs else None
+        for c in candidates:
+            cost = c.pop("_cost")
+            c["shipment_cost"] = str(cost) if cost is not None else None
+            c["cheapest"] = cost is not None and len(candidates) > 1 and cost == cheapest
+        return candidates
 
     # --- export customs clearance service fee ---------------------------------------------------------------
     def clearance(self, item):
