@@ -51,9 +51,12 @@ function AdjustForm({family, created}: {family: Family; created: (version: strin
     <button type="submit">Create adjusted draft</button></fieldset><Notice error={action.error}/></form>;
 }
 
-function Diff({version}: {version: TariffVersion}) {
+function Diff({version, acks}: {version: TariffVersion; acks: (codes: string[]) => void}) {
   const [kind, setKind] = useState("changed");
-  const diff = useResource(useCallback(signal => inland.diff(version.version_id, kind, signal), [version.version_id, kind]));
+  const diff = useResource(useCallback(signal => inland.diff(version.version_id, kind, signal).then(result => {
+    acks(result.issues.filter(i => i.severity === "ACK").map(i => i.code));
+    return result;
+  }), [version.version_id, kind, acks]));
   return <section aria-label="Changes against the active version"><h3>Changes against the active version</h3>
     <label>Show<select value={kind} onChange={e => setKind(e.target.value)}>
       <option value="changed">Changed</option><option value="added">Added</option><option value="removed">Removed</option></select></label>
@@ -64,9 +67,8 @@ function Diff({version}: {version: TariffVersion}) {
       {diff.value.items.length ? <div className="op-table"><table><thead><tr><th>Place</th><th>Port</th><th>Old</th><th>New</th><th>%</th></tr></thead>
         <tbody>{diff.value.items.map(item => <tr key={item.row_key}><td>{item.place_text}</td><td>{item.port_text}</td>
           <td>{item.old_amount ? `${item.old_amount} ${item.old_currency}` : "—"}</td>
-          <td>{item.new_amount ? `${item.new_amount} ${item.new_currency}` : "—"}</td><td>{item.pct ?? (item.kind === "changed" ? "" : human(item.kind))}</td></tr>)}</tbody>
-      </table></div> : <p>No rows in this view.</p>}
-      <VersionActions version={version} diffAcks={diff.value.issues.filter(i => i.severity === "ACK").map(i => i.code)}/></>}
+          <td>{item.new_amount ? `${item.new_amount} ${item.new_currency}` : "—"}</td><td>{item.pct ?? human(item.kind)}</td></tr>)}</tbody>
+      </table></div> : <p>No rows in this view.</p>}</>}
   </section>;
 }
 
@@ -92,7 +94,7 @@ function VersionActions({version, diffAcks}: {version: TariffVersion; diffAcks: 
 function AmountConfirm({version, row, changed}: {version: string; row: {row_id: string; amount_text: string | null}; changed: () => void}) {
   const [amount, setAmount] = useState("");
   const action = useAction();
-  return <span><input aria-label={`Confirmed amount for ${row.amount_text}`} value={amount} inputMode="decimal"
+  return <span><input aria-label={`Confirmed amount for ${row.amount_text ?? "this row"}`} value={amount} inputMode="decimal"
     onChange={e => setAmount(e.target.value)}/><button disabled={action.busy || !/^[0-9]{1,12}(\.[0-9]{1,6})?$/.test(amount)}
     onClick={() => void action.run(() => inland.confirmAmount(version, row.row_id, amount), changed)}>Confirm amount</button>
     <Notice error={action.error}/></span>;
@@ -101,6 +103,7 @@ function AmountConfirm({version, row, changed}: {version: string; row: {row_id: 
 function VersionView({id}: {id: string}) {
   const [offset, setOffset] = useState(0);
   const data = useResource(useCallback(signal => inland.version(id, offset, signal), [id, offset]));
+  const [diffAcks, setDiffAcks] = useState<string[]>([]);
   const action = useAction();
   if (!data.value) return data.error ? <Notice error={data.error}/> : <p role="status">Loading version…</p>;
   const v = data.value;
@@ -119,7 +122,8 @@ function VersionView({id}: {id: string}) {
         <td>{row.amount ? `${row.amount} ${row.currency} ${human(row.basis)}` : <AmountConfirm version={v.version_id} row={row}
           changed={data.refresh}/>}</td></tr>)}</tbody></table></div>
     <Pager offset={offset} size={v.rows.length} change={setOffset}/>
-    <Diff key={v.version_id + v.amounts_to_confirm} version={v}/><Notice error={action.error}/></section>;
+    <Diff key={v.version_id + v.amounts_to_confirm} version={v} acks={setDiffAcks}/>
+    <VersionActions key={diffAcks.join(",")} version={v} diffAcks={diffAcks}/><Notice error={action.error}/></section>;
 }
 
 function Fees() {

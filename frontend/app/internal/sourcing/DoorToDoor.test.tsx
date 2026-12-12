@@ -36,7 +36,7 @@ it("shows sources, lets the operator pick an ambiguous tariff row, acknowledges 
   expect(screen.getByRole("list",{name:"Tariff rows for pickup"}).children.length).toBe(2);
   expect(btn("Assemble quote").disabled).toBe(true);
   expect(screen.getByText(/component missing/)).toBeTruthy();
-  fireEvent.click(screen.getAllByRole("button",{name:"Pick tariff row"})[1]);
+  fireEvent.click(btn("Pick tariff row Trucker B v1 Gebze OSB"));
   await screen.findByText("Tariff",{selector:"span"});
   const sent=JSON.parse(mock.mock.calls.at(-1)![1]!.body as string);
   expect(sent).toEqual({overrides:{PICKUP:{kind:"TARIFF_ROW",id:"row2"}},excluded:[]});
@@ -71,4 +71,19 @@ it("marks a component excluded and shows API errors such as a stale preview",asy
   fireEvent.click(btn("Assemble quote"));
   expect((await screen.findByRole("alert")).textContent).toMatch(/preview again/);
   await waitFor(()=>expect(btn("Refresh breakdown").disabled).toBe(false));
+});
+
+
+it("offers a reset when a preview with choices fails",async()=>{
+  const mock=vi.fn(async(_url:string,init?:RequestInit)=>{
+    const body=JSON.parse(init?.body as string);
+    return body.overrides.PICKUP ? json({detail:{status:"INVALID_REQUEST",error:"The tariff row does not apply to this shipment"}},422) : json(ambiguous);
+  });vi.stubGlobal("fetch",mock);
+  render(<DoorToDoor requestId="r1"/>);
+  await screen.findByText("Missing");
+  fireEvent.click(btn("Pick tariff row Trucker A v2 Gebze"));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/does not apply/);
+  fireEvent.click(btn("Reset choices"));
+  await screen.findByText("Missing");
+  expect(JSON.parse(mock.mock.calls.at(-1)![1]!.body as string)).toEqual({overrides:{},excluded:[]});
 });

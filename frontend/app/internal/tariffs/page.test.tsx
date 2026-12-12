@@ -93,3 +93,15 @@ it("shows the disabled state when operator mode is off",async()=>{
   render(<TariffsPage/>);
   expect(await screen.findByText("Operator mode is disabled")).toBeTruthy();
 });
+
+
+it("still lets the operator reject a draft when the diff cannot load",async()=>{
+  const mock=stub((url)=>url.includes("/diff") ? json({detail:"down"},503) : undefined);
+  render(<TariffsPage/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Draft 1"}));
+  await screen.findByText(/Version 2 · draft/);
+  fireEvent.change(screen.getByLabelText("Rejection reason"),{target:{value:"Wrong file"}});
+  fireEvent.click(btn("Reject version"));
+  await screen.findByText("Version rejected.");
+  expect(JSON.parse(mock.mock.calls.find(([u])=>u.endsWith("/reject"))![1]!.body as string)).toEqual({reason:"Wrong file"});
+});
