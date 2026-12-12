@@ -2,7 +2,7 @@
 
 > Bu dosya, projede çalışan her yapay zeka ajanının (OpenAI Codex, Claude Code) ve insanın **ilk okuyacağı** dosyadır.
 > Kullanıcıya her zaman **Türkçe** cevap ver. Kod, yorumlar, commit mesajları ve teknik dokümanlar İngilizce kalır.
-> Son güncelleme: 10 Aralık 2026 (İstanbul).
+> Son güncelleme: 12 Aralık 2026 (İstanbul).
 
 ---
 
@@ -36,7 +36,8 @@ Rakipler (Avrupa): Nexcade, 5U AI, Freightmate. Türkiye'de yerleşik rakip yok;
 - Sırlar (`OPENAI_API_KEY`, `DATABASE_URL`) sadece backend'de; asla commit edilmez, frontend'e gitmez. `.env` git'e girmez.
 - Tarayıcıya / müşteriye açık API'ye **alış fiyatı, taşıyıcı adı/e-postası** sızmaz. Taşıyıcıya giden maile **müşteri adı, satış fiyatı, hedef fiyat** sızmaz.
 - Mail gönderimi yok: sadece taslak + `.eml` dışa aktarma + "elle gönderildi" işareti.
-- Kimlik doğrulama henüz yok: API sadece loopback + `CARGOAI_LOCAL_DEMO=1` demo modunda çalışır. Operatör ekranı sadece `CARGOAI_LOCAL_INTERNAL_OPERATOR=1` + demo tenant.
+- Kimlik doğrulama: pilot için e-posta + parola girişi var, `CARGOAI_PASSWORD_LOGIN=1` ile açılır; oturum kiracıyı belirler (`/internal/*`, `/parse/*`), demo bayraklarıyla birlikte açılamaz, `CARGOAI_PILOT_RLS=1` ile birlikte çalışır (auth tablolarında da RLS). Bayrak yoksa API yalnız loopback + `CARGOAI_LOCAL_DEMO=1` demo modunda çalışır; yerel operatör ekranı `CARGOAI_LOCAL_INTERNAL_OPERATOR=1` + demo tenant.
+- LLM kullanımı kiracı bazında, varsayılan **KAPALI**. Yalnız host CLI (`python -m auth.cli llm-enable / llm-disable`) ile, kiracı yöneticisinin kayıtlı açık onayıyla açılır; tarayıcı ve API girişi açamaz. Her sağlayıcı çağrısından önce merkezi kapı (`sourcing.llm_budget.charge_llm_call`) onayı denetler; kapıyı gevşetme.
 - Bir test kalırsa testi geçsin diye değiştirme: önce istenen davranış değişikliği mi, gerçek hata mı, onu kanıtla. Gerçek hataysa **kodu** düzelt.
 
 ---
@@ -111,7 +112,8 @@ CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, d
   - 2a ve 2b görev listeleri tamamlandı (18.16, 19.10). Operatör yanıtları inceler, kaynakları açar, fiyatı onaylar, teklifleri karşılaştırır ve seçilen tekliften TR/EN müşteri taslağı oluşturur. Excel, metin katmanlı PDF, sohbet ve onaylı ekran görüntüsü desteklenir. Migration 0010–0011, düzeltme kaydı, hatırlatıcılar ve dosyalar için saklama/silme devrede.
   - Türkiye paketi yedi liman/terminal referansı, GTİP biçim kontrolü, tarihli TCMB dosyasından TRY/EUR/USD ve dört TR/EN örnek içeriyor. Altı sentetik taşıyıcılı satış demosu Windows’ta `./start-sales-demo.ps1` ile açılıyor.
   - Pilot için PostgreSQL satır izolasyonu, kişisel veri içermeyen istek günlükleri, yedekleme ve ayrı veritabanına geri yükleme doğrulandı. Veri haritası ve aydınlatma taslağı `docs/` altında. `/internal/road` Türkiye–Avrupa FTL/LTL taleplerini taşıyıcı taslağına dönüştürüyor.
-- **Sıradaki görev:** kullanıcı onayı bekleniyor. Plan `docs/plans/2026-12-10-tender-lot-rfq-and-door-to-door.md`: (a) ihale/lot → hat bazında özel navlun RFQ'ları, (b) kapıdan kapıya teklif birleştirme. Onaydan sonra e-posta + parola ile pilot girişi (6.E). Canlı pilot için veri sorumlusunun bilgileri ve gerçek hizmet yapılandırması gerekiyor.
+  - Pilot e-posta + parola girişi, kiracı bazında LLM onayı (Q1, varsayılan KAPALI, migration `0015_llm`) ve auth tablolarında RLS (Q8) tamamlandı. Plan: `docs/plans/2026-12-12-tenant-llm-consent-and-auth-rls.md`.
+- **Sıradaki görev:** Faz A (`docs/plans/2026-12-10-tender-lot-rfq-and-door-to-door.md`) babanın geri bildirimini bekliyor. Gerçek PostgreSQL auth izolasyon testleri (`tests/test_pilot_rls.py`, `tests/test_pilot_rls_auth.py`, `CARGOAI_TEST_PG_BIN`) bu Windows makinesinde koşulmadı; parola girişi pilot RLS ile gerçek pilotta açılmadan önce WSL/Linux'ta koşulmalı ve geçmeli. Canlı pilot için veri sorumlusunun bilgileri ve gerçek hizmet yapılandırması gerekiyor; açık güvenlik soruları 6.F'de.
 
 ---
 
@@ -144,6 +146,12 @@ CLI: `python -m sourcing.cli --help` (list, show, approve, export-eml, sender, d
 4. Kapıdan kapıya teklifte **gümrük vergisi şimdilik hariç** ("Hariç" satırı). İç nakliye Excel tarifesinin yeni sürümü yüklendiğinde eski sürümle fark gösterilir.
 5. Sıra onaylandı: **önce kapıdan kapıya (b), sonra ihale/lot (a)**. İhale/lot aşamasına ayrı onayla geçilir.
 6. Plan bölüm 4.1 kararları: hedef navlun hat × taşıyıcı × tur bazında seçilir, "tüm taşıyıcılara uygula" kısayolu var, tam rakam paylaşılır ve kayda geçer; ihale kazanılınca sözleşme fiyatı **taslak** oluşur, operatör onaylar; kazandınız/kaybettiniz taslakları sonra; varış teslimat satırı önerilen kurala göre; yakıt için elle yüzde ayarı, %15 üzeri değişimde ACK, EPDK endeksi sonra; iç nakliye ve gümrükleme ücreti müşteriye **"KDV hariç"** notuyla gösterilir (tenant ayarı).
+
+**F. Güvenlik kararları (12 Aralık 2026):**
+1. **Q1 – gerçek veride LLM:** kiracı bazında LLM ayarı, varsayılan **KAPALI**. Kapalıyken hiçbir LLM çağrısı yapılmaz; operatör değerleri elle girer. Açmak kiracı yöneticisinin açık onayını ve kaydını ister (host CLI `llm-enable`: yönetici adı, onay metni sürümü, `ENABLE <slug>` yazılı onay; salt-ekleme `tenant_llm_consents`). Kapatma anında geçerli.
+2. **Q7 / Q9 – kilit ve oturum süreleri (onaylandı, uygulandığı gibi):** 15 dk kilit penceresi, e-posta başına 5 / IP başına 30 hatalı deneme (IP yalnız bellekte); oturum boşta 2 sa, mutlak 12 sa.
+3. **Q8 – en sıkı seçenek:** auth tablolarında da RLS (ayara bağlı politikalar; çalışma rolü ayarsız sıfır satır görür). RLS altında kiracılar arası temizlik bakım rolüyle `python -m auth.cli purge` (günlük). Kalan risk: çalışma rolüyle keyfi SQL çalıştırabilen biri bilinen bir e-postanın hash'ini tek tek okuyabilir.
+4. **Açık (karar yok, yapılmadı):** Q4 dağıtım topolojisi / proxy başlıkları ve Q2, Q3, Q5, Q6, Q10, Q11, Q12, Q13 (`docs/plans/2026-12-12-pilot-password-login.md` bölüm 12).
 
 **D. Öncelik sırası:** 2a → 2b → Türkiye verisi → satış demosu → giriş/güvenlik/KVKK → karayolu (TIR). Kontrol kulesi, 5PL, rezervasyon ve Model A **en sona**.
 

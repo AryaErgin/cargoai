@@ -16,14 +16,15 @@ def password_login_enabled() -> bool:
     return value == "1"
 
 
-# Sessions (plan section 5; Q9 open: confirm or set other values).
+# Sessions (plan section 5; Q9 decided 2026-12-12: these values accepted).
 IDLE_LIFETIME = timedelta(hours=2)
 ABSOLUTE_LIFETIME = timedelta(hours=12)
 LAST_SEEN_RESOLUTION = timedelta(seconds=60)
 SESSION_PURGE_AFTER = timedelta(days=7)
 COOKIE_NAME = "__Host-cargoai_session"
 
-# Attempt limiting (Q7 open). Email failures are stored (hashed); IP failures live only in process memory.
+# Attempt limiting (Q7 decided 2026-12-12: these values accepted). Email failures are stored (hashed); IP failures
+# live only in process memory.
 ATTEMPT_WINDOW = timedelta(minutes=15)
 EMAIL_FAILURE_LIMIT = 5
 IP_FAILURE_LIMIT = 30

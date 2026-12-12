@@ -6,6 +6,9 @@ approval (they become open questions, see section 12):
 - **T3 is not built.** Excluding the auth tables from tenant RLS (accepted cost: the runtime role reads all
   password hashes) is exactly Q8. Instead, the API refuses to start with `CARGOAI_PASSWORD_LOGIN=1` together
   with `CARGOAI_PILOT_RLS=1` until Q8 is decided. Password login therefore runs only without pilot RLS for now.
+  **Superseded 2026-12-12:** Q8 was decided (strictest option) and T3 is replaced by section 6 of
+  `docs/plans/2026-12-12-tenant-llm-consent-and-auth-rls.md`. The auth tables now have their own RLS policies and
+  the startup refusal is removed; password login runs together with pilot RLS.
 - **No IP data is stored (Q5).** The per-IP limit is kept in process memory only (lost on restart, per worker);
   the database keeps only the hashed-email failure rows.
 
@@ -81,6 +84,11 @@ tables. New model file `database/models/auth.py`, registered in `database/models
 The schema drift test must pass, and the migration must run up and down on SQLite.
 
 ## 4. Email lookup before the tenant is known (PostgreSQL RLS)
+
+> **Superseded 2026-12-12 (Q8 decided).** The design below (auth tables without RLS, runtime role reads every
+> hash) was never built. The implemented design is section 6 of
+> `docs/plans/2026-12-12-tenant-llm-consent-and-auth-rls.md`: setting-keyed restrictive policies on the auth tables,
+> `auth_session_scope` with transaction-local settings, and the `auth.cli purge` maintenance command.
 
 Problem: `pilot_rls.TENANT_TABLES` includes every table that has a `tenant_id` column, and
 `begin_tenant_transaction` refuses a pilot transaction that has no verified tenant UUID. Login and session
@@ -371,9 +379,15 @@ tsc, `next build` and `.\start-sales-demo.ps1 -Check`.
 
 ## 12. Open security questions (do NOT build without the owner's decision)
 
+Decided by the owner on 2026-12-12: Q1, Q7, Q8 and Q9 (implemented in
+`docs/plans/2026-12-12-tenant-llm-consent-and-auth-rls.md`). Still open: Q2, Q3, Q4, Q5, Q6, Q10, Q11, Q12, Q13.
+
 - **Q1 LLM on real pilot data.** In pilot mode, operator routes can send real tenant content (reply text,
   documents, images) to OpenAI. KVKK cross-border transfer and controller authorization are unresolved.
   Not building a pilot LLM kill-switch or changing these routes. The owner decides before real data enters.
+  **Decided 2026-12-12 (owner):** per-tenant LLM setting, default OFF. While OFF no LLM call is made and the
+  operator enters values by hand. Turning it on needs the tenant administrator's explicit consent, recorded via the
+  host CLI (`auth.cli llm-enable`).
 - **Q2 More roles.** Quote user, rate administrator, tenant admin (`docs/plans/pilot-access-and-road.md`
   item 1). Only `OPERATOR` exists; `/admin/rates` stays 403.
 - **Q3 MFA / TOTP.** Not built.
@@ -385,11 +399,17 @@ tsc, `next build` and `.\start-sales-demo.ps1 -Check`.
 - **Q6 Password reset and change.** CLI only. No browser self-service and no email reset flow.
 - **Q7 Lockout policy.** Acceptance of the 15-minute DoS lockout, the thresholds (5 per email, 30 per IP),
   and whether users should be notified.
+  **Decided 2026-12-12 (owner):** accepted as implemented: 15-minute window, 5 failures per email, 30 per IP
+  (memory only), generic 429, no user notification.
 - **Q8 Stricter auth-table RLS.** Planned: the runtime role can read all pilot users' hashes. The
   alternative is a policy on `auth_users` limited to a transaction-local `cargoai.login_email` setting
   plus session-row policies. More complex; owner and DBA decide.
+  **Decided 2026-12-12 (owner):** the strictest option, RLS on the auth tables as well (setting-keyed policies,
+  maintenance-role purge). Password login may run with `CARGOAI_PILOT_RLS=1` once the real-PostgreSQL auth tests
+  pass on WSL/Linux.
 - **Q9 Session lifetimes.** Idle 2 h, absolute 12 h, unlimited concurrent sessions per user. Confirm or
   set other values.
+  **Decided 2026-12-12 (owner):** accepted as implemented: idle 2 h, absolute 12 h, unlimited concurrent sessions.
 - **Q10 Breached-password check.** Online HIBP-style checking needs the network, so only the offline list
   is planned.
 - **Q11 Pepper / HMAC secret** for password or attempt hashes (a new backend secret). Not built.
