@@ -10,6 +10,7 @@ from pricing.pricing_engine import price_quote
 from rate_management.exceptions import RateManagementError
 from rate_management.service import create_sourced_rate_sheet
 from sourcing.amount_text import AMBIGUOUS, parse_amount_text
+from sourcing.charge_components import CHARGE_COMPONENTS, INLAND_SIDES
 from sourcing.corrections import ReasonCode, line_values, quote_values, record_changes
 from sourcing.events import record_event
 from sourcing.exceptions import InvalidSourcingRequest, InvalidTransition, SourcingConflict, SourcingNotFound
@@ -198,8 +199,12 @@ def update_quote_line(session, tenant_id, quote_id, line_id, payload, *, channel
         line.status = "EDITED" if status != "DISCARDED" else status
     else:
         line.status = status or "EDITED"
+    # Re-sending the stored inland side (e.g. PICKUP when both sides were requested) is an explicit choice:
+    # record it so validation stops asking for INLAND_SIDE_UNCONFIRMED.
+    confirm = (("component",) if changes.get("component") in INLAND_SIDES
+               and set(CHARGE_COMPONENTS.get(line.charge_type_code, ())) == INLAND_SIDES else ())
     record_changes(session, tenant_id, quote, line, before, line_values(line), reason_code=form.reason_code,
-                   reason_text=form.reason_text, channel=channel)  # before validating, as in add_quote_line
+                   reason_text=form.reason_text, channel=channel, confirm=confirm)  # before validating, as in add_quote_line
     _edit_complete(session, tenant_id, quote, now)
     record_event(session, tenant_id, "CARRIER_QUOTE", quote.id, "LINE_EDITED", channel,
                  details={"line_id": str(line.id), "old": old, "new": _economics(line)})

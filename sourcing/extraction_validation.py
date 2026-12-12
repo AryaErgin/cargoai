@@ -13,7 +13,7 @@ from pricing.exceptions import PricingError
 from pricing.fx_service import FXService
 from pricing.resolvers import resolve_equipment
 from sourcing.amount_text import AMBIGUOUS, parse_amount_text
-from sourcing.charge_components import legacy_requested_components, resolve_component
+from sourcing.charge_components import CHARGE_COMPONENTS, legacy_requested_components, resolve_component
 from sourcing.config import _bounded_int
 from sourcing.exceptions import SourcingNotFound
 from sourcing.quote_checks import issue, validate_lines_pure
@@ -43,6 +43,16 @@ def _confirmed_components(session, tenant_id, quote):
     return set(session.execute(select(ExtractionCorrection.quote_line_id, ExtractionCorrection.after_value).where(
         ExtractionCorrection.tenant_id == tenant_id, ExtractionCorrection.carrier_quote_id == quote.id,
         ExtractionCorrection.field == "component", ExtractionCorrection.quote_line_id.is_not(None))).all())
+
+
+def _is_confirmed(confirmed, line):
+    """The operator chose the line's stored component and it is a valid choice for its charge.
+
+    An invalid choice (e.g. ORIGIN for inland haulage) is corrected by validation; counting it as confirmed would
+    let the corrected default flip between validation runs.
+    """
+    return ((line.id, line.component) in confirmed
+            and line.component in CHARGE_COMPONENTS.get(line.charge_type_code, ()))
 
 
 def validate_quote(session, tenant_id, quote, *, now=None):
@@ -75,7 +85,7 @@ def validate_quote(session, tenant_id, quote, *, now=None):
             "id", "status", "line_source", "amount_text", "currency", "basis", "component", "mandatory",
             "all_in", "evidence", "quoted_pol_text", "quoted_pod_text")}
         fields["charge_code"] = line.charge_type_code
-        fields["component_confirmed"] = (line.id, line.component) in confirmed
+        fields["component_confirmed"] = _is_confirmed(confirmed, line)
         fields["equipment_code"] = (session.get(EquipmentType, line.equipment_type_id).canonical_code
                                     if line.equipment_type_id else line.equipment_code_text)
         source = sources.get(line.id)
@@ -119,7 +129,7 @@ def validate_quote(session, tenant_id, quote, *, now=None):
         elif parsed != AMBIGUOUS:
             line.amount = None
         component, _ = resolve_component(line.charge_type_code, line.component, requested=scope,
-                                         confirmed=(line.id, line.component) in confirmed)
+                                         confirmed=_is_confirmed(confirmed, line))
         line.component = component
         if line.currency and re.fullmatch(r"[A-Z]{3}", line.currency) and line.currency != request.requested_currency:
             try:

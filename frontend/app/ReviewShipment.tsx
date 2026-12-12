@@ -204,9 +204,9 @@ export default function ReviewShipment({ extracted }: { extracted: Record<string
           <span id="pickup-hint" className="input-hint">Shared with carriers when pickup / pre-carriage is requested. Do not include customer names.</span>
         </div>
         <div className="review-field">
-          <label>Teslim adresi (kapı)<input maxLength={500} value={shipment.delivery_address} aria-describedby="delivery-hint"
+          <label>Delivery address (door, optional)<input maxLength={500} value={shipment.delivery_address} aria-describedby="delivery-hint"
             onChange={event => edit("delivery_address", event.target.value)} /></label>
-          <span id="delivery-hint" className="input-hint">Yalnız adres; firma adı yazmayın (taşıyıcı görür).</span>
+          <span id="delivery-hint" className="input-hint">Shared with carriers when on-carriage is requested. Address only, no company names. A port-to-port quote below does not include delivery.</span>
         </div>
         <div className="review-field">
           <label>Gross weight (kg, optional)<input inputMode="decimal" value={shipment.gross_weight_kg}

@@ -408,7 +408,7 @@ describe("Pickup address", () => {
 });
 
 describe("Delivery address", () => {
-  const deliveryInput = () => screen.getByLabelText("Teslim adresi (kapı)") as HTMLInputElement;
+  const deliveryInput = () => screen.getByLabelText("Delivery address (door, optional)") as HTMLInputElement;
 
   it("starts empty with a carrier-facing hint", async () => {
     extraction = { ...extracted, delivery_location: "Hamburg" };
@@ -416,7 +416,7 @@ describe("Delivery address", () => {
     expect(deliveryInput().value).toBe("");
     expect(deliveryInput().maxLength).toBe(500);
     expect(document.getElementById(deliveryInput().getAttribute("aria-describedby") ?? "")?.textContent)
-      .toMatch(/Yalnız adres; firma adı yazmayın/);
+      .toMatch(/Address only, no company names\. A port-to-port quote below does not include delivery/);
   });
 
   it("sends the trimmed address to sourcing only, never to pricing", async () => {

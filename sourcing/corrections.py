@@ -69,8 +69,11 @@ def original_values(quote, line):
     return hits[0] if len(hits) == 1 else {}
 
 
-def record_changes(session, tenant_id, quote, line, before, after, *, reason_code, reason_text, channel, added=False):
-    changes = [field for field in after if before.get(field) != after[field]]
+def record_changes(session, tenant_id, quote, line, before, after, *, reason_code, reason_text, channel, added=False,
+                   confirm=()):
+    """Write one correction per changed field. Fields in `confirm` are written even when unchanged: an explicit
+    operator confirmation (before == after), which validation reads but accuracy metrics do not count."""
+    changes = [field for field in after if before.get(field) != after[field] or field in confirm]
     if not changes:
         return
     if not reason_code and line and line.line_source == "EXTRACTED":

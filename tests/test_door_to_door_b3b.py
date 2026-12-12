@@ -8,12 +8,13 @@ from alembic.config import Config
 from sqlalchemy import select, text
 
 from conftest import FIXED_NOW
-from database.models import QuoteRequest, Rate
+from database.models import ExtractionCorrection, QuoteRequest, Rate
 from database.repositories import carrier_reply_repository as repo
 from database.repositories import sourcing_repository as sourcing_repo
 from sourcing import quote_review as review
 from sourcing.charge_components import inland_side_unconfirmed, resolve_component
 from sourcing.exceptions import SourcingConflict
+from sourcing.extraction_metrics import extraction_accuracy
 from sourcing.extraction_validation import validate_quote
 from sourcing.quote_checks import validate_lines_pure
 from sourcing.replies import ingest_pasted
@@ -190,6 +191,53 @@ def test_manual_line_with_explicit_side_needs_no_ack(sourcing_world):
     implicit = _add(w, quote, raw_label="Trucking", charge_code="INLAND_HAULAGE")
     assert "INLAND_SIDE_UNCONFIRMED" not in _codes(w, quote, manual)
     assert "INLAND_SIDE_UNCONFIRMED" in _codes(w, quote, implicit) and implicit.component == "PICKUP"
+
+
+def test_buyer_exw_resending_unchanged_pickup_confirms_the_side(sourcing_world):
+    w = sourcing_world
+    quote, freight, haulage, _ = _offer(w, term="EXW", pickup=PICKUP_ADDRESS)
+    _accept(w, quote, freight, haulage)
+    assert "INLAND_SIDE_UNCONFIRMED" in _codes(w, quote, haulage)
+    review.update_quote_line(w.session, w.tenant_id, quote.id, haulage.id, {"component": "PICKUP",
+                             "reason_code": "CARRIER_CLARIFIED"}, now=FIXED_NOW)
+    _accept(w, quote, haulage)
+    assert haulage.component == "PICKUP" and "INLAND_SIDE_UNCONFIRMED" not in _codes(w, quote, haulage)
+    rows = w.session.scalars(select(ExtractionCorrection).where(ExtractionCorrection.quote_line_id == haulage.id,
+                                                                ExtractionCorrection.field == "component")).all()
+    assert [(r.before_value, r.after_value) for r in rows] == [("PICKUP", "PICKUP")]
+    group = next(g for g in extraction_accuracy(w.session, w.tenant_id)["groups"]
+                 if g["field"] == "component" and g["source_kind"] == "MESSAGE_TEXT")
+    assert group["corrected_fields"] == 0 and group["confirmed_fields"] == 1
+
+
+def test_resending_unchanged_freight_component_writes_nothing(sourcing_world):
+    w = sourcing_world
+    quote, freight, haulage, _ = _offer(w, term="EXW", pickup=PICKUP_ADDRESS)
+    query = select(ExtractionCorrection).where(ExtractionCorrection.quote_line_id == freight.id,
+                                               ExtractionCorrection.field == "component")
+    before = len(w.session.scalars(query).all())  # the manual add itself is recorded
+    review.update_quote_line(w.session, w.tenant_id, quote.id, freight.id, {"component": "FREIGHT"}, now=FIXED_NOW)
+    assert len(w.session.scalars(query).all()) == before
+
+
+@pytest.mark.parametrize("term,pickup", [("FOB", None), ("EXW", PICKUP_ADDRESS)])
+def test_invalid_operator_component_does_not_flip_between_validations(sourcing_world, term, pickup):
+    w = sourcing_world
+    quote, freight, haulage, _ = _offer(w, term=term, pickup=pickup)
+    review.update_quote_line(w.session, w.tenant_id, quote.id, haulage.id, {"component": "ORIGIN",
+                             "reason_code": "CARRIER_CLARIFIED"}, now=FIXED_NOW)
+    sides = [haulage.component]  # the edit itself validates once
+    for _ in range(3):
+        codes = _codes(w, quote, haulage)
+        sides.append(haulage.component)
+    assert len(set(sides)) == 1 and sides[0] in ("PICKUP", "DELIVERY")
+    if term == "FOB":
+        assert sides[0] == "DELIVERY"
+    else:
+        assert sides[0] == "PICKUP" and "INLAND_SIDE_UNCONFIRMED" in codes
+    group = next(g for g in extraction_accuracy(w.session, w.tenant_id)["groups"]
+                 if g["field"] == "component" and g["source_kind"] == "MESSAGE_TEXT")
+    assert group["rejected_inputs"] == 1 and group["corrected_fields"] == 0
 
 
 def test_v6_rfq_is_unchanged(sourcing_world):
