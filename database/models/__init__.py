@@ -1,3 +1,4 @@
+from database.models.auth import AuthLoginAttempt, AuthSession, AuthUser
 from database.models.inland_tariff import InlandTariffFamily, InlandTariffRow, InlandTariffVersion, ServiceFee
 from database.models.offer import CustomerQuotationDraft, ExtractionCorrection
 from database.models.tenant import Tenant
@@ -21,4 +22,5 @@ __all__ = ["CustomerQuotationDraft", "ExtractionCorrection", "Tenant", "Location
            "ImportJob", "QuoteRequest", "Quote", "QuoteLine", "ExchangeRate", "RateEvent",
            "SupplierContact", "SupplierLaneCapability", "CarrierRFQ", "CarrierReplyMessage",
            "CarrierQuote", "CarrierQuoteLine", "SourcingEvent", "CarrierReplyDocument", "QuoteLineSource",
-           "InlandTariffFamily", "InlandTariffVersion", "InlandTariffRow", "ServiceFee"]
+           "InlandTariffFamily", "InlandTariffVersion", "InlandTariffRow", "ServiceFee",
+           "AuthUser", "AuthSession", "AuthLoginAttempt"]

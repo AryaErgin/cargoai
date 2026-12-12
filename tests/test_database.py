@@ -35,7 +35,8 @@ TABLES = {"tenants", "locations", "location_aliases", "location_groups", "locati
           "supplier_contacts", "supplier_lane_capabilities", "carrier_rfqs",
           "carrier_reply_messages", "carrier_quotes", "carrier_quote_lines", "sourcing_events",
           "carrier_reply_documents", "quote_line_sources", "customer_quotation_drafts", "extraction_corrections",
-          "inland_tariff_families", "inland_tariff_versions", "inland_tariff_rows", "service_fees"}
+          "inland_tariff_families", "inland_tariff_versions", "inland_tariff_rows", "service_fees",
+          "auth_users", "auth_sessions", "auth_login_attempts"}
 
 
 def migration_config(connection):
