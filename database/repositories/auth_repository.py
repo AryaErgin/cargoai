@@ -2,13 +2,18 @@
 
 Two lookups are deliberately not tenant-scoped, because they run before any tenant is known: the login email
 lookup (`find_user_by_email`, emails are globally unique) and the session cookie lookup
-(`find_session_by_token_hash`). Both return the row's own tenant, which the caller then uses for every
+(`find_session_by_token_hash`). The host CLI also resolves `--tenant-slug` (`find_tenant_by_slug`). Both return the row's own tenant, which the caller then uses for every
 further query. Attempt rows have no tenant (the email may be unknown).
 """
 from sqlalchemy import delete, func, or_, select, update
 
-from database.models import AuthLoginAttempt, AuthSession, AuthUser
+from database.models import AuthLoginAttempt, AuthSession, AuthUser, Tenant
 from database.repositories._scoped import create_owned, get_owned, require_tenant
+
+
+def find_tenant_by_slug(session, slug):
+    """Host CLI only (trusted operator input)."""
+    return session.scalar(select(Tenant).where(Tenant.slug == slug))
 
 
 # --- users -----------------------------------------------------------------------------------------------
