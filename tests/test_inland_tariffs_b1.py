@@ -214,7 +214,7 @@ def test_new_tables_are_tenant_tables_and_setting_is_grantable(monkeypatch):
     connection = SimpleNamespace(dialect=postgresql.dialect(), scalar=lambda *a, **k: True,
                                  exec_driver_sql=lambda sql, *a: statements.append(" ".join(sql.split())))
     monkeypatch.setattr(rls, "_role_is_unsafe", lambda *a: False)
-    monkeypatch.setattr(rls, "_state", lambda *a: [None] * len(TENANT_TABLES))
+    monkeypatch.setattr(rls, "_state", lambda *a: [None] * len(rls.PROTECTED_TABLES))
     rls.provision(connection, "cargoai_app")
     grant, = [s for s in statements if s.startswith("GRANT") and "public.\"tenants\" " in s]
     assert grant == ("GRANT SELECT, UPDATE (rfq_sender_name,rfq_sender_email,rfq_sender_phone,default_customer_role,"

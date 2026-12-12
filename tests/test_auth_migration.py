@@ -10,6 +10,10 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from sqlalchemy.dialects import postgresql
+
+from database import pilot_rls
+from database.base import Base
 from database.models import AuthLoginAttempt, AuthSession, AuthUser
 from database.pilot_rls import GLOBAL_TABLES, TENANT_TABLES
 from database.repositories.tenant_repository import create_tenant
@@ -127,9 +131,131 @@ def test_timestamps_are_utc(sourcing_engine):
         assert loaded.created_at.utcoffset() == timedelta(0)
 
 
-def test_rls_categories_follow_tenant_column():
-    # T3 (dedicated AUTH_TABLES category) is not built: with tenant_id the auth tables fall under tenant RLS,
-    # the attempt table (no tenant) is global/read-only for the runtime role. Password login + pilot RLS is
-    # refused at API startup until Q8 is decided.
-    assert {"auth_users", "auth_sessions"} <= set(TENANT_TABLES)
-    assert "auth_login_attempts" in GLOBAL_TABLES
+def test_auth_tables_have_their_own_rls_category():
+    # Plan 2026-12-12 tenant-llm-consent-and-auth-rls, Q8 / T3.1: the auth tables left the tenant and global
+    # categories (intended change) and get setting-keyed fences instead.
+    assert set(pilot_rls.AUTH_TABLES) == AUTH_TABLES
+    assert not AUTH_TABLES & set(TENANT_TABLES) and not AUTH_TABLES & set(GLOBAL_TABLES)
+    assert "tenant_llm_consents" in TENANT_TABLES and "tenants" in TENANT_TABLES
+    assert set(TENANT_TABLES) | set(GLOBAL_TABLES) | AUTH_TABLES == set(Base.metadata.tables)
+
+
+class RecordingConnection:
+    """Enough of a PostgreSQL connection for `provision`: records every DDL/DCL statement it is given."""
+
+    def __init__(self):
+        self.dialect = postgresql.dialect()
+        self.statements = []
+
+    def scalar(self, *args, **kwargs):
+        return True  # the role exists
+
+    def exec_driver_sql(self, sql, *args):
+        self.statements.append(" ".join(sql.split()))
+
+
+@pytest.fixture
+def provisioned(monkeypatch):
+    monkeypatch.setattr(pilot_rls, "_role_is_unsafe", lambda *a: False)
+    monkeypatch.setattr(pilot_rls, "_state", lambda *a: [None] * len(pilot_rls.PROTECTED_TABLES))
+    connection = RecordingConnection()
+    pilot_rls.provision(connection, "cargoai_app")
+    return connection.statements
+
+
+def _setting(name, cast=""):
+    return f"nullif(pg_catalog.current_setting('cargoai.{name}', true), ''){cast}"
+
+
+T, USER = _setting("tenant_id", "::uuid"), _setting("auth_user_id", "::uuid")
+EMAIL, TOKEN, KEY = _setting("login_email"), _setting("session_token_hash"), _setting("login_key")
+
+
+def test_auth_policy_sql_matches_plan_section_6_1(provisioned):
+    users = (f'CREATE POLICY "cargoai_auth_v1" ON public."auth_users" AS RESTRICTIVE FOR ALL '
+             f"USING (({T} IS NULL AND email = {EMAIL}) OR (tenant_id = {T} AND id = {USER})) "
+             f"WITH CHECK (tenant_id = {T} AND id = {USER})")
+    session_scope_expr = f"({T} IS NULL AND token_hash = {TOKEN}) OR (tenant_id = {T} AND user_id = {USER})"
+    sessions = (f'CREATE POLICY "cargoai_auth_v1" ON public."auth_sessions" AS RESTRICTIVE FOR ALL '
+                f"USING ({session_scope_expr}) WITH CHECK ({session_scope_expr})")
+    session_insert = (f'CREATE POLICY "cargoai_auth_v1_insert" ON public."auth_sessions" AS RESTRICTIVE FOR INSERT '
+                      f"WITH CHECK (tenant_id = {T} AND user_id = {USER})")
+    attempt = f"key_kind = 'EMAIL' AND key_hash = {KEY}"
+    attempts = (f'CREATE POLICY "cargoai_auth_v1" ON public."auth_login_attempts" AS RESTRICTIVE FOR ALL '
+                f"USING ({attempt}) WITH CHECK ({attempt})")
+    for statement in (users, sessions, session_insert, attempts):
+        assert statement in provisioned
+    for name in AUTH_TABLES:
+        table = f'public."{name}"'
+        assert (f'CREATE POLICY "cargoai_access_v1" ON {table} AS PERMISSIVE FOR ALL TO "cargoai_app" '
+                "USING (true) WITH CHECK (true)") in provisioned
+        assert f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in provisioned
+        assert f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY" in provisioned
+        # Old tenant-category fences are dropped and never recreated; direct grants are reset first.
+        for old in ("cargoai_scope_v1", "cargoai_scope_v1_update", "cargoai_scope_v1_delete"):
+            assert f'DROP POLICY IF EXISTS "{old}" ON {table}' in provisioned
+            assert not any(s.startswith(f'CREATE POLICY "{old}" ON {table}') for s in provisioned)
+        revoke = provisioned.index(f'REVOKE ALL ON {table} FROM "cargoai_app"')
+        grant, = [i for i, s in enumerate(provisioned) if s.startswith("GRANT") and f" ON {table} " in s]
+        assert revoke < grant
+    # Every auth fence reads the settings with nullif(current_setting(name, true), ''), never a bare setting.
+    auth_sql = " ".join(s for s in provisioned if "auth_" in s)
+    assert "current_setting('cargoai.login_email')" not in auth_sql
+
+
+def test_auth_and_consent_grants_are_narrow(provisioned):
+    def grant(name):
+        found, = [s for s in provisioned if s.startswith("GRANT") and f' ON public."{name}" ' in s]
+        return found
+    assert grant("auth_users") == 'GRANT SELECT, UPDATE (last_login_at, updated_at) ON public."auth_users" TO "cargoai_app"'
+    assert grant("auth_sessions") == ('GRANT SELECT, INSERT, DELETE, UPDATE (last_seen_at, revoked_at, revoke_reason) '
+                                      'ON public."auth_sessions" TO "cargoai_app"')
+    assert grant("auth_login_attempts") == 'GRANT SELECT, INSERT, DELETE ON public."auth_login_attempts" TO "cargoai_app"'
+    # Group 1 open item: the runtime role reads consent rows only and can never switch LLM use.
+    assert 'REVOKE ALL ON public."tenant_llm_consents" FROM "cargoai_app"' in provisioned
+    assert grant("tenant_llm_consents") == 'GRANT SELECT ON public."tenant_llm_consents" TO "cargoai_app"'
+    assert "llm_usage_enabled" not in grant("tenants")
+    assert grant("tenants") == ('GRANT SELECT, UPDATE (rfq_sender_name,rfq_sender_email,rfq_sender_phone,'
+                                'default_customer_role,quote_presentation,inland_fees_vat_display,updated_at) '
+                                'ON public."tenants" TO "cargoai_app"')
+    assert grant("sourcing_events") == 'GRANT SELECT, INSERT ON public."sourcing_events" TO "cargoai_app"'
+
+
+def test_unsafe_role_check_lists_forbidden_auth_and_consent_privileges():
+    forbidden = set(pilot_rls.RUNTIME_FORBIDDEN)
+    assert {("auth_users", "", "INSERT"), ("auth_users", "", "DELETE"), ("auth_users", "password_hash", "UPDATE"),
+            ("auth_users", "email", "UPDATE"), ("auth_users", "is_active", "UPDATE"), ("auth_users", "role", "UPDATE"),
+            ("auth_users", "tenant_id", "UPDATE"), ("auth_users", "id", "UPDATE"),
+            ("auth_sessions", "token_hash", "UPDATE"), ("auth_sessions", "expires_at", "UPDATE"),
+            ("auth_sessions", "user_id", "UPDATE"), ("auth_sessions", "tenant_id", "UPDATE"),
+            ("auth_sessions", "id", "UPDATE"), ("auth_sessions", "created_at", "UPDATE"),
+            ("auth_login_attempts", "", "UPDATE"), ("tenant_llm_consents", "", "INSERT"),
+            ("tenant_llm_consents", "", "UPDATE"), ("tenant_llm_consents", "", "DELETE"),
+            ("tenants", "llm_usage_enabled", "UPDATE")} == forbidden
+    granted = {name: grants for name, grants in pilot_rls.AUTH_GRANTS.items()}
+    # The forbidden columns and the granted UPDATE columns never overlap.
+    for table, column, privilege in forbidden:
+        if column and table in granted:
+            assert column not in granted[table]
+    # Every forbidden column exists, so has_column_privilege never errors on a migrated database.
+    for table, column, _ in forbidden:
+        if column:
+            assert column in Base.metadata.tables[table].c
+
+
+def test_runtime_check_needs_the_auth_fences(monkeypatch):
+    def row(name, fences):
+        return {"relname": name, "relrowsecurity": True, "relforcerowsecurity": True, "active": True, "fences": fences}
+    complete = [row(name, sorted(pilot_rls.AUTH_FENCES[name]) if name in AUTH_TABLES
+                    else ["cargoai_scope_v1", "cargoai_scope_v1_update", "cargoai_scope_v1_delete"])
+                for name in pilot_rls.PROTECTED_TABLES]
+    assert pilot_rls._policy_set_complete(complete)
+    # A database provisioned the old way: tenant fence on the auth tables, none on the attempt table.
+    old = [row(r["relname"], ["cargoai_scope_v1"]) if r["relname"] in {"auth_users", "auth_sessions"} else r
+           for r in complete if r["relname"] != "auth_login_attempts"]
+    assert not pilot_rls._policy_set_complete(old)
+    no_insert_fence = [row("auth_sessions", ["cargoai_auth_v1"]) if r["relname"] == "auth_sessions" else r
+                       for r in complete]
+    assert not pilot_rls._policy_set_complete(no_insert_fence)
+    unforced = [{**r, "relforcerowsecurity": r["relname"] != "auth_users"} for r in complete]
+    assert not pilot_rls._policy_set_complete(unforced)
