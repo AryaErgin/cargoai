@@ -272,3 +272,31 @@ def test_api_refuses_to_start_with_password_login_and_demo():
     result = _import_main(CARGOAI_PASSWORD_LOGIN="1", CARGOAI_LOCAL_DEMO="1")
     assert result.returncode != 0 and "mutually exclusive" in result.stderr
     assert _import_main(CARGOAI_PASSWORD_LOGIN="1").returncode == 0
+
+
+def test_pilot_bounds_operator_bodies_before_reading_them(pilot):
+    headers = {"Origin": ORIGIN, "Content-Type": "application/json"}
+    too_big = str(main.pilot_max_body_bytes() + 1)
+    response = pilot.post("/internal/sourcing/replies/text", content=b"{}", headers={**headers, "Content-Length": too_big})
+    assert response.status_code == 413 and response.json() == {"status": "BODY_TOO_LARGE"}
+
+    def chunks():
+        yield b"{}"
+    response = pilot.post("/internal/sourcing/replies/text", content=chunks(), headers=headers)
+    assert response.status_code == 411 and response.json() == {"status": "LENGTH_REQUIRED"}
+    # No session cookie: refused before FastAPI parses the body (a broken body is 401, not 422).
+    response = pilot.post("/internal/sourcing/replies/text", content=b"{broken", headers=headers)
+    assert response.status_code == 401 and response.json() == {"status": "LOGIN_REQUIRED"}
+
+
+def test_demo_mode_has_no_pilot_body_guard(monkeypatch, engine, tenant):
+    monkeypatch.delenv("CARGOAI_PASSWORD_LOGIN", raising=False)
+    client = TestClient(main.app, base_url="https://testserver")
+    response = client.post("/internal/sourcing/replies/text", content=b"{}",
+                           headers={"Content-Type": "application/json", "Content-Length": str(main.pilot_max_body_bytes() + 1)})
+    assert response.status_code != 413
+
+
+def test_uppercase_frontend_origin_is_refused():
+    with pytest.raises(config.AuthConfigError):
+        config.validate_frontend_origin("https://Pilot.example", pilot=True)

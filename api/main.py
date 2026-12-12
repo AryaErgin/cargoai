@@ -27,7 +27,8 @@ from api.operator_offers import router as offers_router
 from api.operator_reminders import router as reminders_router
 from api.operator_road import router as road_router
 from api.auth_routes import AuthStatusError, auth_status_handler, pilot_mode, router as auth_router
-from auth.config import check_startup
+from auth.config import COOKIE_NAME, check_startup
+from sourcing.inbound_files import max_eml_bytes, max_file_bytes
 
 
 from database.pilot_rls import maintenance
@@ -57,13 +58,31 @@ UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 NO_STORE_PREFIXES = ("/internal/", "/auth/")
 
 
+def pilot_max_body_bytes() -> int:
+    # The largest legitimate operator body is a raw .eml upload; JSON and file uploads are smaller.
+    return max(max_eml_bytes(), max_file_bytes()) + 64 * 1024
+
+
+def _pilot_reject(status: int, code: str):
+    return JSONResponse(status_code=status, content={"status": code}, headers={"Cache-Control": "no-store"})
+
+
 @app.middleware("http")
 async def pilot_origin_check(request, call_next):
     # Pilot mode only: cookie-authenticated state changes (and login itself) need the exact frontend Origin.
-    if (request.method in UNSAFE_METHODS and request.url.path.startswith(NO_STORE_PREFIXES)
-            and request.headers.get("origin") != frontend_origin and pilot_mode()):
-        return JSONResponse(status_code=403, content={"status": "ORIGIN_REJECTED"},
-                            headers={"Cache-Control": "no-store"})
+    if request.method in UNSAFE_METHODS and request.url.path.startswith(NO_STORE_PREFIXES) and pilot_mode():
+        if request.headers.get("origin") != frontend_origin:
+            return _pilot_reject(403, "ORIGIN_REJECTED")
+        # FastAPI reads a body before any dependency runs, so the login check below would come only after an
+        # unbounded upload. In pilot mode the API faces non-loopback clients: bound the body and refuse
+        # cookie-less operator writes before anything is read.
+        length = request.headers.get("content-length")
+        if length is None and "transfer-encoding" in request.headers:
+            return _pilot_reject(411, "LENGTH_REQUIRED")
+        if length is not None and (not length.isdigit() or int(length) > pilot_max_body_bytes()):
+            return _pilot_reject(413, "BODY_TOO_LARGE")
+        if request.url.path.startswith("/internal/") and not request.cookies.get(COOKIE_NAME):
+            return _pilot_reject(401, "LOGIN_REQUIRED")
     return await call_next(request)
 
 

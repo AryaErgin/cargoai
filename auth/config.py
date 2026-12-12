@@ -46,6 +46,9 @@ def validate_frontend_origin(origin: str, *, pilot: bool) -> str:
     """Exactly one origin (scheme://host[:port]); never `*`. Pilot mode needs https except local dev."""
     if origin == "*" or "," in origin or any(ch.isspace() for ch in origin) or not _ORIGIN.match(origin):
         raise AuthConfigError("CARGOAI_FRONTEND_ORIGIN must be exactly one origin such as https://pilot.example")
+    if origin != origin.lower():
+        # Browsers send lowercase origins; an uppercase setting would reject every login with ORIGIN_REJECTED.
+        raise AuthConfigError("CARGOAI_FRONTEND_ORIGIN must be lowercase, e.g. https://pilot.example")
     if pilot and not origin.startswith("https://") and origin not in LOCAL_HTTP_ORIGINS:
         raise AuthConfigError("Password login requires an https CARGOAI_FRONTEND_ORIGIN "
                               "(http only for localhost:3000 / 127.0.0.1:3000)")
