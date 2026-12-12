@@ -1,19 +1,12 @@
 """Pilot RLS on disposable PostgreSQL. Set CARGOAI_TEST_PG_BIN to opt in on a Unix host."""
 from datetime import date
 from io import StringIO
-from pathlib import Path
-import os
 import secrets
-import subprocess
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from alembic import command
-from alembic.config import Config
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -23,6 +16,7 @@ from database.repositories.customer_repository import create_customer
 from database.repositories.tenant_repository import create_tenant
 from database.seed import seed_demo
 from database.session import build_engine, session_scope, tenant_session_factory
+from pilot_pg import create_login, migrate_and_create_role, pg_cluster
 from sourcing.cli import main as cli_main
 from sourcing.extraction import run_extraction
 from sourcing.replies import ingest_pasted
@@ -192,36 +186,11 @@ def test_session_passes_the_auth_dict_to_the_transaction(monkeypatch):
 
 @pytest.fixture(scope="module")
 def postgres():
-    binaries = os.environ.get("CARGOAI_TEST_PG_BIN")
-    if not binaries or os.name == "nt":
-        pytest.skip("Set CARGOAI_TEST_PG_BIN to test on a fresh temporary Unix-socket cluster")
-    tools = Path(binaries)
-    admin_password, app_password = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    with TemporaryDirectory(prefix="cai-rls-") as directory:
-        root = Path(directory)
-        cluster = root / "cluster"
-        pwfile = root / "pwfile"
-        pwfile.write_text(admin_password + "\n", encoding="utf-8")
-        pwfile.chmod(0o600)
-        init = [tools / "initdb", "-D", cluster, "-U", "demo_admin", "--auth=scram-sha-256",
-                "--no-locale", "--encoding=UTF8", "--pwfile", pwfile]
-        if share := os.environ.get("CARGOAI_TEST_PG_SHARE"):
-            init.extend(["-L", share])
-        subprocess.run(init, check=True, stdout=subprocess.DEVNULL)
-        pwfile.unlink()
-        subprocess.run([tools / "pg_ctl", "-D", cluster, "-l", root / "postgres.log", "-w", "start",
-                        "-o", f"-h '' -k {root} -p 55472"], check=True, stdout=subprocess.DEVNULL)
-        def engine(user, password):
-            return build_engine(URL.create("postgresql+psycopg", username=user, password=password, database="postgres",
-                                           query={"host": str(root), "port": "55472"}))
-        admin, app = engine("demo_admin", admin_password), engine("demo_app", app_password)
+    with pg_cluster(55472) as cluster:
+        admin, app_password = cluster.admin, secrets.token_urlsafe(32)
+        app = cluster.engine("demo_app", app_password)
         try:
-            with admin.begin() as conn:
-                config = Config("alembic.ini")
-                config.attributes["connection"] = conn
-                command.upgrade(config, "head")
-                secret = conn.scalar(text("SELECT pg_catalog.quote_literal(:password)"), {"password": app_password})
-                conn.exec_driver_sql("CREATE ROLE demo_app LOGIN PASSWORD " + secret)
+            migrate_and_create_role(admin, "demo_app", app_password)
             with session_scope(admin) as session:
                 a = UUID(seed_demo(session)["tenant_id"])
                 b = create_tenant(session, name="Second synthetic company", slug="other-demo").id
@@ -233,12 +202,9 @@ def postgres():
             with admin.begin() as conn:
                 provision(conn, "demo_app")
                 provision(conn, "demo_app")
-            yield SimpleNamespace(admin=admin, app=app, a=a, b=b, port=port, engine=engine)
+            yield SimpleNamespace(admin=admin, app=app, a=a, b=b, port=port, engine=cluster.engine)
         finally:
             app.dispose()
-            admin.dispose()
-            subprocess.run([tools / "pg_ctl", "-D", cluster, "-m", "fast", "-w", "stop"], check=True,
-                           stdout=subprocess.DEVNULL)
 
 
 def test_raw_queries_scoped_and_shared_aliases_read_only(postgres, monkeypatch):
@@ -324,12 +290,7 @@ def test_service_separate_extraction_transactions_cli_and_http(postgres, monkeyp
 
 
 def _login(pg, name, attributes):
-    password = secrets.token_urlsafe(32)
-    with pg.admin.begin() as conn:
-        secret = conn.scalar(text("SELECT pg_catalog.quote_literal(:password)"), {"password": password})
-        conn.exec_driver_sql(f"DROP ROLE IF EXISTS {name}")
-        conn.exec_driver_sql(f"CREATE ROLE {name} LOGIN {attributes} PASSWORD " + secret)
-    return pg.engine(name, password)
+    return create_login(pg.admin, pg.engine, name, attributes)
 
 
 def test_maintenance_role_reads_every_tenant_but_cannot_change_schema(postgres, monkeypatch):

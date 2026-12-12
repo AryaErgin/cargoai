@@ -143,9 +143,11 @@ def _role_is_unsafe(connection, role):
             SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
             JOIN unnest(CAST(:f_tables AS text[]), CAST(:f_columns AS text[]), CAST(:f_privileges AS text[]))
                  AS f(relname, colname, privilege) ON f.relname=c.relname
+            -- attnum variant: a column missing on a not-yet-migrated database yields NULL instead of an error.
+            LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attname=f.colname AND NOT a.attisdropped
             WHERE n.nspname='public'
               AND CASE WHEN f.colname <> ''
-                       THEN pg_catalog.has_column_privilege(CAST(:role AS name), c.oid, f.colname, f.privilege)
+                       THEN pg_catalog.has_column_privilege(CAST(:role AS name), c.oid, a.attnum, f.privilege)
                        WHEN f.privilege = 'DELETE'
                        THEN pg_catalog.has_table_privilege(CAST(:role AS name), c.oid, f.privilege)
                        ELSE pg_catalog.has_any_column_privilege(CAST(:role AS name), c.oid, f.privilege) END
