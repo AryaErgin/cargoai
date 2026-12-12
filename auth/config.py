@@ -61,9 +61,6 @@ def check_startup() -> str:
     if pilot and demo_flags_set():
         raise AuthConfigError("CARGOAI_PASSWORD_LOGIN=1 cannot be combined with " + " / ".join(demo_flags_set())
                               + "; pilot login and the local demo are mutually exclusive")
-    from database import pilot_rls
-    if pilot and pilot_rls.enabled():
-        raise AuthConfigError("CARGOAI_PASSWORD_LOGIN=1 cannot be combined with CARGOAI_PILOT_RLS=1 yet: the auth "
-                              "tables have no RLS category until open question Q8 (stricter auth-table RLS) is "
-                              "decided; see docs/plans/2026-12-12-pilot-password-login.md section 12")
+    # Password login runs together with pilot RLS (Q8 decided 2026-12-12: the auth tables have their own RLS
+    # category). Missing auth policies fail closed in the first auth transaction ("incomplete", login 503).
     return validate_frontend_origin(frontend_origin(), pilot=pilot)

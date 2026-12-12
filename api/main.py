@@ -37,7 +37,7 @@ from database.pilot_rls import maintenance
 # The maintenance login bypasses row security; it is for host tools only and never serves HTTP.
 if maintenance():
     raise RuntimeError("CARGOAI_DB_MAINTENANCE=1 is for host maintenance tools; unset it before starting the API")
-# Pilot login vs local demo, pilot login vs pilot RLS (open question Q8) and a single exact CORS origin.
+# Pilot login vs local demo and a single exact CORS origin (pilot login may run with pilot RLS, Q8).
 frontend_origin = check_startup()
 
 MAX_INPUT_LENGTH = 20_000

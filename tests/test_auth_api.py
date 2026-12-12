@@ -230,11 +230,19 @@ def test_startup_refuses_password_login_with_demo_flag(monkeypatch, flag):
         config.check_startup()
 
 
-def test_startup_refuses_password_login_with_pilot_rls(monkeypatch):
+def test_startup_accepts_password_login_with_pilot_rls(monkeypatch):
+    # Q8 decided 2026-12-12 (auth tables under RLS): the former refusal is gone (intended change, plan T3.4).
     _clean(monkeypatch)
     monkeypatch.setenv("CARGOAI_PASSWORD_LOGIN", "1")
     monkeypatch.setenv("CARGOAI_PILOT_RLS", "1")
-    with pytest.raises(config.AuthConfigError, match="Q8"):
+    monkeypatch.setenv("CARGOAI_FRONTEND_ORIGIN", "https://pilot.example")
+    assert config.check_startup() == "https://pilot.example"
+    monkeypatch.setenv("CARGOAI_LOCAL_DEMO", "1")
+    with pytest.raises(config.AuthConfigError, match="mutually exclusive"):
+        config.check_startup()
+    monkeypatch.delenv("CARGOAI_LOCAL_DEMO")
+    monkeypatch.setenv("CARGOAI_FRONTEND_ORIGIN", "http://pilot.example")
+    with pytest.raises(config.AuthConfigError, match="https"):
         config.check_startup()
 
 
@@ -263,9 +271,15 @@ def _import_main(**env):
                           env={**clean, "OPENAI_API_KEY": "offline-test-placeholder", **env})
 
 
-def test_api_refuses_to_start_with_password_login_and_pilot_rls():
-    result = _import_main(CARGOAI_PASSWORD_LOGIN="1", CARGOAI_PILOT_RLS="1")
-    assert result.returncode != 0 and "Q8" in result.stderr
+def test_api_starts_with_password_login_and_pilot_rls():
+    both = {"CARGOAI_PASSWORD_LOGIN": "1", "CARGOAI_PILOT_RLS": "1", "CARGOAI_FRONTEND_ORIGIN": "https://pilot.example"}
+    result = _import_main(**both)
+    assert result.returncode == 0, result.stderr
+    # The maintenance and demo refusals are unchanged.
+    result = _import_main(**both, CARGOAI_DB_MAINTENANCE="1")
+    assert result.returncode != 0 and "CARGOAI_DB_MAINTENANCE=1 is for host maintenance tools" in result.stderr
+    result = _import_main(**both, CARGOAI_LOCAL_INTERNAL_OPERATOR="1")
+    assert result.returncode != 0 and "mutually exclusive" in result.stderr
 
 
 def test_api_refuses_to_start_with_password_login_and_demo():
