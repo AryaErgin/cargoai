@@ -95,6 +95,10 @@ class _Resolver:
         self.issues, self.valid_to, self.details = [], [], {}
         self._stored = None
 
+    def _once(self, item):
+        if item not in self.issues:
+            self.issues.append(item)
+
     # --- carrier offers -------------------------------------------------------------------------------------
     def offer_charges(self, offer_id, component, *, explicit):
         offer = get_carrier_quote(self.session, self.tenant_id, offer_id)
@@ -193,8 +197,13 @@ class _Resolver:
         if stored["valid_to"]:
             self.valid_to.append(stored["valid_to"])
         if stored["unresolved"]:
-            self.issues.append(_issue("STORED_CHARGE_UNRESOLVED", "ACK", rate_id=str(stored["rate_id"]),
-                                      charge_codes=stored["unresolved"]))
+            self._once(_issue("STORED_CHARGE_UNRESOLVED", "ACK", rate_id=str(stored["rate_id"]),
+                              charge_codes=stored["unresolved"]))
+        percentages = sorted({c.code for c in charges if c.source.get("basis") == "PERCENTAGE"})
+        if percentages:
+            # The engine computes the percentage base over the whole rate, including components that are out of
+            # scope, excluded or priced from another source here: the operator confirms the amount.
+            self._once(_issue("STORED_PERCENTAGE_CHARGE", "ACK", component=component, charge_codes=percentages))
         return ComponentInput(component, "PRICED", "STORED_RATE", tuple(charges)), {
             "source_label": "Stored rate", "rate_id": str(stored["rate_id"])}
 

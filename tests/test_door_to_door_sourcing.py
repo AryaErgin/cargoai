@@ -388,3 +388,17 @@ def test_expired_selected_offer_falls_through_and_explicit_pick_is_refused(sourc
     with pytest.raises(InvalidSourcingRequest):
         d2d.preview(w.session, w.tenant_id, request.id,
                     {"overrides": {"FREIGHT": {"kind": "CARRIER_OFFER", "id": str(quote.id)}}})
+
+
+def test_stored_percentage_charge_needs_ack(sourcing_world):
+    w = sourcing_world
+    rate, *_ = _world(w)
+    baf = w.session.scalar(select(ChargeType).where(ChargeType.canonical_code == "BAF"))
+    create_rate_charge(w.session, w.tenant_id, rate_id=rate.id, charge_type_id=baf.id, amount=D("10"), currency="USD",
+                       basis="PERCENTAGE", percentage_base="FREIGHT_SUBTOTAL")
+    request = _request(w)
+    preview = d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"]})
+    acks = [i for i in preview["issues"] if i["code"] == "STORED_PERCENTAGE_CHARGE"]
+    assert acks == [{"code": "STORED_PERCENTAGE_CHARGE", "severity": "ACK",
+                     "params": {"component": "FREIGHT", "charge_codes": ["BAF"]}}]
+    assert _by(preview)["FREIGHT"]["buy_amount"] == "2640.00"  # 2400 + 10% of the freight subtotal
