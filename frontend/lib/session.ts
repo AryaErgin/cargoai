@@ -44,13 +44,18 @@ export async function login(email: string, password: string) {
   }
   if (response.status === 401) throw new InvalidCredentials();
   if (response.status === 429) throw new TooManyAttempts();
-  if (response.status === 403) throw new PasswordLoginDisabled();
+  if (response.status === 403) {
+    const body = await response.json().catch(() => null) as {status?: string} | null;
+    throw body?.status === "PASSWORD_LOGIN_DISABLED" ? new PasswordLoginDisabled() : new ApiError("Login refused.", 403);
+  }
   if (!response.ok) throw new ApiError("Login failed.", response.status);
   return response.json() as Promise<{user: SessionUser; expires_at: string}>;
 }
 
+/** Throws unless the server confirmed the logout, so the screen never claims a sign-out that did not happen. */
 export async function logout() {
-  await auth("/logout", {method: "POST"});
+  const response = await auth("/logout", {method: "POST"});
+  if (!response.ok) throw new ApiError("Logout failed.", response.status);
 }
 
 export async function getSession(signal?: AbortSignal): Promise<Session> {

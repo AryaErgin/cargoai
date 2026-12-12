@@ -41,3 +41,16 @@ it("shows the user and logs out in Turkish", async () => {
   expect(logout[1].method).toBe("POST");
   expect(logout[1].credentials).toBe("include");
 });
+
+it("stays on the page and says so when the server did not confirm the logout", async () => {
+  vi.stubEnv("NEXT_PUBLIC_PASSWORD_LOGIN", "1");
+  const assign = vi.fn();
+  vi.stubGlobal("location", {...window.location, assign});
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/auth/session")
+    ? json({mode: "password", user: {email: "op@t.example", role: "OPERATOR", tenant_name: "T"}, idle_expires_at: "x", expires_at: "y"})
+    : json({status: "ORIGIN_REJECTED"}, 403)));
+  render(<SessionBar/>);
+  fireEvent.click(await screen.findByRole("button", {name: "Log out"}));
+  expect((await screen.findByRole("alert")).textContent).toContain("still signed in");
+  expect(assign).not.toHaveBeenCalled();
+});

@@ -12,6 +12,7 @@ export default function SessionBar() {
   const {t} = useT();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!passwordLoginBuild()) return;
     const controller = new AbortController();
@@ -24,6 +25,8 @@ export default function SessionBar() {
   return <div className="op-session"><span>{user.email} · {user.tenant_name}</span>
     <button type="button" disabled={busy} onClick={() => {
       setBusy(true);
-      void logout().catch(() => undefined).finally(() => window.location.assign("/login"));
-    }}>{t("Log out")}</button></div>;
+      setFailed(false);
+      logout().then(() => window.location.assign("/login"), () => { setFailed(true); setBusy(false); });
+    }}>{t("Log out")}</button>
+    {failed && <span role="alert">{t("Logout failed; you are still signed in. Try again.")}</span>}</div>;
 }

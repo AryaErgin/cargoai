@@ -20,10 +20,15 @@ it("sends cookies on login and maps 401, 429 and 403 to generic errors", async (
   expect(url).toMatch(/\/auth\/login$/);
   expect(init.credentials).toBe("include");
   expect(JSON.parse(String(init.body))).toEqual({email: "a@b.example", password: "correct horse battery"});
-  for (const [status, error] of [[401, InvalidCredentials], [429, TooManyAttempts], [403, PasswordLoginDisabled]] as const) {
+  for (const [status, error] of [[401, InvalidCredentials], [429, TooManyAttempts]] as const) {
     vi.stubGlobal("fetch", vi.fn(async () => json({}, status)));
     await expect(login("a@b.example", "x")).rejects.toBeInstanceOf(error);
   }
+  vi.stubGlobal("fetch", vi.fn(async () => json({status: "PASSWORD_LOGIN_DISABLED"}, 403)));
+  await expect(login("a@b.example", "x")).rejects.toBeInstanceOf(PasswordLoginDisabled);
+  vi.stubGlobal("fetch", vi.fn(async () => json({status: "ORIGIN_REJECTED"}, 403)));
+  const refused = await login("a@b.example", "x").catch(error => error);
+  expect(refused).not.toBeInstanceOf(PasswordLoginDisabled);
 });
 
 it("reads the session and reports a missing login", async () => {

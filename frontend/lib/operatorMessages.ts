@@ -383,6 +383,7 @@ export const TR = {
   "The login service could not be reached. Try again.": "Giriş servisine ulaşılamadı. Tekrar deneyin.",
   "Accounts are created by your administrator. There is no self-registration.": "Hesapları yöneticiniz oluşturur. Kendi kendine kayıt yoktur.",
   "Log out": "Çıkış yap",
+  "Logout failed; you are still signed in. Try again.": "Çıkış yapılamadı; oturumunuz hâlâ açık. Tekrar deneyin.",
 } as const;
 
 /** Turkish labels for codes shown through `h()`; unknown codes fall back to the humanized code. */
