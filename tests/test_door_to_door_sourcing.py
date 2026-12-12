@@ -402,3 +402,20 @@ def test_stored_percentage_charge_needs_ack(sourcing_world):
     assert acks == [{"code": "STORED_PERCENTAGE_CHARGE", "severity": "ACK",
                      "params": {"component": "FREIGHT", "charge_codes": ["BAF"]}}]
     assert _by(preview)["FREIGHT"]["buy_amount"] == "2640.00"  # 2400 + 10% of the freight subtotal
+
+
+def test_repeated_assemble_returns_the_same_quote_and_stored_lines_keep_quantity(sourcing_world):
+    w = sourcing_world
+    rate, *_ = _world(w)
+    request = _request(w)
+    body = {"excluded": ["DELIVERY"]}
+    token = d2d.preview(w.session, w.tenant_id, request.id, body)["preview_token"]
+    submit = {**body, "preview_token": token, "acknowledged_warnings": ["COMPONENT_EXCLUDED"]}
+    first = d2d.assemble(w.session, w.tenant_id, request.id, submit)
+    second = d2d.assemble(w.session, w.tenant_id, request.id, submit)
+    assert first["quote_id"] == second["quote_id"] and second["existing"] is True and first["existing"] is False
+    assert len(w.session.scalars(select(Quote).where(Quote.quote_kind == "DOOR_TO_DOOR")).all()) == 1
+    freight = w.session.scalar(select(QuoteLine).where(QuoteLine.quote_id == UUID(first["quote_id"]),
+                                                       QuoteLine.description == "FREIGHT OCEAN_FREIGHT"))
+    assert (freight.quantity, freight.unit_amount, freight.total_amount, freight.basis) == (
+        D("2"), D("1200.00"), D("2400.00"), "PER_CONTAINER")

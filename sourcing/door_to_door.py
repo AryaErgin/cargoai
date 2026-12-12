@@ -439,6 +439,12 @@ def assemble(session, tenant_id, quote_request_id, payload, *, channel="CLI"):
         raise _conflict("WARNINGS_NOT_ACKNOWLEDGED", "Review and acknowledge outstanding warnings",
                         missing=sorted(required - supplied))
     valid_until = current["valid_until"]
+    # A repeated submit of the same preview (double click, retry) returns the quote it already created.
+    for existing in session.scalars(scoped_statement(Quote, tenant_id).where(
+            Quote.quote_request_id == request.id, Quote.quote_kind == "DOOR_TO_DOOR", Quote.status == "DRAFT")):
+        if (existing.calculation_json or {}).get("preview_token") == form.preview_token:
+            return {"quote_id": str(existing.id), "sell_total": str(existing.sell_total), "currency": existing.currency,
+                    "valid_until": valid_until, "existing": True}
     quote = Quote(tenant_id=tenant_id, customer_id=request.customer_id, quote_request_id=request.id,
                   currency=result.currency, quote_kind="DOOR_TO_DOOR", buy_total=result.buy_total,
                   sell_total=result.sell_total, margin_amount=result.margin_amount,
@@ -449,8 +455,10 @@ def assemble(session, tenant_id, quote_request_id, payload, *, channel="CLI"):
     session.flush()
     for line in result.lines:
         source = line["source"]
-        quantity, total = Decimal(line["quantity"]), Decimal(line["converted_total"])
         stored = source.get("kind") == "STORED_RATE"
+        # Stored charges enter the engine as their bounded total; keep the rate's own quantity on the line.
+        quantity = Decimal(source["quantity"] if stored else line["quantity"])
+        total = Decimal(line["converted_total"])
         session.add(QuoteLine(tenant_id=tenant_id, quote_id=quote.id,
                               rate_id=UUID(source["rate_id"]) if stored else None,
                               rate_charge_id=UUID(source["rate_charge_id"]) if stored else None,
@@ -463,4 +471,4 @@ def assemble(session, tenant_id, quote_request_id, payload, *, channel="CLI"):
                      status: sum(1 for c in current["components"] if c["status"] == status)
                      for status in ("PRICED", "EXCLUDED", "OUT_OF_SCOPE")}})
     return {"quote_id": str(quote.id), "sell_total": str(result.sell_total), "currency": result.currency,
-            "valid_until": valid_until}
+            "valid_until": valid_until, "existing": False}
