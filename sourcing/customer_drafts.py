@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from database.models import (CarrierQuoteLine, CustomerQuotationDraft, InlandTariffFamily, Location, Quote, Rate, Supplier,
+from database.models import (CarrierQuoteLine, CustomerQuotationDraft, InlandTariffFamily, InlandTariffVersion, Location, Quote, Rate, Supplier,
                              SupplierContact, Tenant)
 from database.repositories._scoped import create_owned, get_owned
 from database.repositories.carrier_reply_repository import get_carrier_quote
@@ -143,12 +143,20 @@ def create_d2d_customer_draft(session, tenant_id, quote_request_id, payload, *, 
     for text in [*signature, origin.name, destination.name]:
         if text:
             assert_customer_safe(text, forbidden)
+    # Decision 4.1 #6: haulage and customs service fees are shown excluding VAT. A tariff uploaded with VAT
+    # included would make that note false: fail closed until VAT-inclusive pricing exists.
+    version_ids = {UUID(line["source"]["version_id"]) for line in snapshot["lines"]
+                   if line["source"].get("kind") == "TARIFF_ROW"}
+    if version_ids and session.scalar(select(InlandTariffVersion.id).where(
+            InlandTariffVersion.tenant_id == tenant_id, InlandTariffVersion.id.in_(version_ids),
+            InlandTariffVersion.vat_included.is_(True)).limit(1)):
+        raise InvalidTransition("A haulage tariff used here includes VAT; VAT-inclusive drafts are not supported yet")
+    clearance = any(line["charge_code"] == "EXPORT_CUSTOMS_CLEARANCE" for line in snapshot["lines"])
     priced = [c["component"] for c in snapshot["components"] if c["status"] == "PRICED"]
-    vat_note = any(name in priced for name in ("PICKUP", "DELIVERY")) or any(
-        line["source"].get("kind") == "SERVICE_FEE" for line in snapshot["lines"])
+    vat_note = clearance or any(name in priced for name in ("PICKUP", "DELIVERY"))
     subject, body = render_d2d_draft(form.language, tenant.quote_presentation, lane, quote.sell_total, quote.currency,
                                      sell_by_group, items, snapshot["excluded"], quote.quote_valid_until, vat_note,
-                                     signature)
+                                     signature, clearance_included=clearance)
     assert_customer_safe(subject + "\n" + body, forbidden)
     draft = create_owned(session, CustomerQuotationDraft, tenant_id, {
         "quote_request_id": request.id, "draft_kind": "DOOR_TO_DOOR", "carrier_quote_id": None, "quote_id": quote.id,

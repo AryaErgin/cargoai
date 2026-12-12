@@ -122,10 +122,12 @@ def render_customer_draft(language, presentation, result, included, excluded, it
 # Door-to-door layout (plan B.4/T-B11): groups in transport order; customs duties and taxes are always excluded.
 D2D_ORDER = ("PICKUP", "ORIGIN", "FREIGHT", "DESTINATION", "DELIVERY")
 D2D_LABELS = {
-    "en": {"PICKUP": "Pre-carriage", "ORIGIN": "Origin charges (incl. export customs clearance)",
+    "en": {"PICKUP": "Pre-carriage", "ORIGIN": "Origin charges", "ORIGIN_CLEARANCE": "Origin charges (incl. export customs clearance)",
+           "EXPORT_CUSTOMS_CLEARANCE": "Export customs clearance",
            "FREIGHT": "Ocean freight", "DESTINATION": "Destination charges", "DELIVERY": "On-carriage",
            "DUTIES_AND_TAXES": "Customs duties and taxes"},
-    "tr": {"PICKUP": "Ön taşıma", "ORIGIN": "Çıkış masrafları (gümrükleme dahil)", "FREIGHT": "Navlun",
+    "tr": {"PICKUP": "Ön taşıma", "ORIGIN": "Çıkış masrafları", "ORIGIN_CLEARANCE": "Çıkış masrafları (gümrükleme dahil)",
+           "EXPORT_CUSTOMS_CLEARANCE": "İhracat gümrüklemesi", "FREIGHT": "Navlun",
            "DESTINATION": "Varış masrafları", "DELIVERY": "Teslimat", "DUTIES_AND_TAXES": "Gümrük vergi ve harçları"},
 }
 VAT_NOTE = {"en": "Inland haulage and customs service fees exclude VAT.",
@@ -133,10 +135,18 @@ VAT_NOTE = {"en": "Inland haulage and customs service fees exclude VAT.",
 
 
 def render_d2d_draft(language, presentation, lane, total, currency, sell_by_group, item_parts, excluded, valid_to,
-                     vat_note, signature):
-    """`sell_by_group` is the stored per-group sell split; `item_parts` are (charge code, buy cost) for ITEMIZED."""
+                     vat_note, signature, *, clearance_included):
+    """`sell_by_group` is the stored per-group sell split; `item_parts` are (charge code, buy cost) for ITEMIZED.
+
+    Origin charges claim "incl. export customs clearance" only when a clearance line is priced; otherwise the
+    clearance is listed as excluded so the customer is never promised a service that is not in the price."""
     en = language == "en"
-    labels = D2D_LABELS[language]
+    labels = dict(D2D_LABELS[language])
+    if "ORIGIN" in sell_by_group:
+        if clearance_included:
+            labels["ORIGIN"] = labels["ORIGIN_CLEARANCE"]
+        else:
+            excluded = [*excluded, "EXPORT_CUSTOMS_CLEARANCE"]
     subject = ("Door-to-door quotation" if en else "Kapıdan kapıya teklif") + " | " + lane
     body = ["Dear customer," if en else "Sayın müşterimiz,", "", lane,
             ("Total" if en else "Toplam") + f": {total:.2f} {currency}"]
@@ -147,8 +157,8 @@ def render_d2d_draft(language, presentation, lane, total, currency, sell_by_grou
                  for code, cost in item_parts]
         body.extend(f"{label}: {amount:.2f} {currency}" for label, amount in _allocated(parts, total))
     body.append(("Included: " if en else "Dahil: ") + ", ".join(labels[leg] for leg in D2D_ORDER if leg in sell_by_group))
-    body.extend(("Excluded: " if en else "Hariç: ") + labels[item] for item in (*D2D_ORDER, "DUTIES_AND_TAXES")
-                if item in excluded)
+    body.extend(("Excluded: " if en else "Hariç: ") + labels[item]
+                for item in (*D2D_ORDER, "EXPORT_CUSTOMS_CLEARANCE", "DUTIES_AND_TAXES") if item in excluded)
     if vat_note:
         body.append(VAT_NOTE[language])
     if valid_to is not None:

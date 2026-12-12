@@ -120,3 +120,29 @@ def test_port_to_port_quote_is_refused(sourcing_world):
     with pytest.raises(InvalidTransition):
         create_d2d_customer_draft(w.session, w.tenant_id, request.id, {"quote_id": str(quote_id), "language": "tr"})
     assert not w.session.scalars(select(CustomerQuotationDraft)).all()
+
+
+def test_origin_without_clearance_lists_it_excluded(sourcing_world):
+    w = sourcing_world
+    _world(w)
+    from database.models import ServiceFee
+    for fee in w.session.scalars(select(ServiceFee)):
+        fee.is_active = False
+    request = _request(w)
+    body = {"excluded": ["DELIVERY"]}
+    preview = d2d.preview(w.session, w.tenant_id, request.id, body)
+    result = d2d.assemble(w.session, w.tenant_id, request.id, {**body, "preview_token": preview["preview_token"],
+        "acknowledged_warnings": ["COMPONENT_EXCLUDED", "EXPORT_CLEARANCE_NOT_PRICED"]})
+    draft = create_d2d_customer_draft(w.session, w.tenant_id, request.id, {"quote_id": result["quote_id"], "language": "tr"})
+    assert "gümrükleme dahil" not in draft["body"]
+    assert "Çıkış masrafları: " in draft["body"] and "Hariç: İhracat gümrüklemesi" in draft["body"]
+
+
+def test_vat_inclusive_tariff_is_refused(sourcing_world):
+    w = sourcing_world
+    request, quote_id = _assembled(w)
+    from database.models import InlandTariffVersion
+    for version in w.session.scalars(select(InlandTariffVersion)):
+        version.vat_included = True
+    with pytest.raises(InvalidTransition):
+        create_d2d_customer_draft(w.session, w.tenant_id, request.id, {"quote_id": str(quote_id), "language": "tr"})
