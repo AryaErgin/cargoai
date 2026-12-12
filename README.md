@@ -70,7 +70,7 @@ Open the frontend at [http://localhost:3000](http://localhost:3000). The backend
 - `POST /parse/spot` — extract fields from a Spot RFQ
 - `POST /parse/tender` — extract fields from a Freight Tender
 
-The public demo processes submitted text for extraction and does not persist it. Spot extraction now opens an editable shipment review form and can calculate a deterministic quote in explicitly configured local demo mode. Booking, tracking, customs automation, and Excel upload are not available.
+Both routes call the LLM, so they need a tenant: in pilot mode a signed-in session (401 without it), otherwise the local demo tenant (loopback + `CARGOAI_LOCAL_DEMO=1`). That tenant's LLM usage must be ON (otherwise 409 `LLM_DISABLED`, see "LLM usage per company") and each call counts against its daily LLM budget. The demo processes submitted text for extraction and does not persist it. Spot extraction now opens an editable shipment review form and can calculate a deterministic quote in explicitly configured local demo mode. Booking, tracking, customs automation, and Excel upload are not available.
 
 ## Database
 
@@ -255,7 +255,7 @@ The benchmark scores 16 synthetic replies against hand-written reference outputs
 | Backend setting | Default | Purpose |
 | --- | --- | --- |
 | `CARGOAI_LOCAL_INTERNAL_OPERATOR` | Off | Set to `1` for the local demo operator screen and API. |
-| `CARGOAI_PASSWORD_LOGIN` | Off | Set to `1` for pilot email + password login (see "Pilot login"). Cannot be combined with the demo flags or `CARGOAI_PILOT_RLS=1`. |
+| `CARGOAI_PASSWORD_LOGIN` | Off | Set to `1` for pilot email + password login (see "Pilot login"). Cannot be combined with the demo flags; works with `CARGOAI_PILOT_RLS=1`. |
 | `CARGOAI_CARRIER_REPLY_MODEL` | `gpt-6-luna` | Model for explicit reply extraction. |
 | `CARGOAI_CARRIER_REPLY_TIMEOUT_SECONDS` | 30 | API timeout, 5–120 seconds. |
 | `CARGOAI_CARRIER_REPLY_MAX_EXTRACTIONS` | 3 | Attempt limit per quote, 1–10. |
@@ -287,17 +287,64 @@ Install seven UN/LOCODE port and terminal references, import a dated TCMB XML bu
 ## Pilot login
 
 Pilot operators sign in with email and password; the server session decides the tenant for every
-`/internal/*` route. Plan and open security questions: `docs/plans/2026-12-12-pilot-password-login.md`.
+`/internal/*` and `/parse/*` route. Plans: `docs/plans/2026-12-12-pilot-password-login.md` and
+`docs/plans/2026-12-12-tenant-llm-consent-and-auth-rls.md` (open security questions in section 12 of the first).
 
-1. Backend: `CARGOAI_PASSWORD_LOGIN=1`, no `CARGOAI_LOCAL_DEMO` / `CARGOAI_LOCAL_INTERNAL_OPERATOR`, no
-   `CARGOAI_PILOT_RLS=1` (blocked until question Q8 is decided), `CARGOAI_FRONTEND_ORIGIN` set to the exact lowercase
-   https frontend origin (`http://localhost:3000` is allowed for local testing). Run `alembic upgrade head` (0014).
-2. Frontend: build with `NEXT_PUBLIC_PASSWORD_LOGIN=1` so the header shows the signed-in user and "Log out".
+1. Backend: `CARGOAI_PASSWORD_LOGIN=1`, no `CARGOAI_LOCAL_DEMO` / `CARGOAI_LOCAL_INTERNAL_OPERATOR`,
+   `CARGOAI_FRONTEND_ORIGIN` set to the exact lowercase https frontend origin (`http://localhost:3000` is allowed
+   for local testing). Run `alembic upgrade head` (head `0015_llm`). Password login now also runs together with
+   `CARGOAI_PILOT_RLS=1`: the auth tables have their own RLS policies ([pilot PostgreSQL guide](docs/pilot-postgres-rls.md)).
+   The real-PostgreSQL auth isolation tests have not yet run on a real server; run them on WSL/Linux before
+   enabling both flags on a real pilot.
+2. Existing pilot PostgreSQL database: after `alembic upgrade head`, rerun
+   `python -m database.pilot_rls --runtime-role ... --maintenance-role ... --apply` **before** restarting the API.
+   New code against a database that was not reprovisioned fails closed ("incomplete"; login and operator routes
+   answer 503).
+3. Frontend: build with `NEXT_PUBLIC_PASSWORD_LOGIN=1` so the header shows the signed-in user and "Log out".
    The frontend and the API must use the **same hostname** (the cookie is `SameSite=Strict`).
-3. Users (passwords are typed twice via a hidden prompt, never passed as flags):
+4. Users (passwords are typed twice via a hidden prompt, never passed as flags):
    `python -m auth.cli create-user --tenant-slug <slug> --email <email>`; also `list-users --tenant-slug`,
    `disable-user`, `enable-user`, `reset-password`, `revoke-sessions`, `unlock` (clears a 15-minute lockout).
+   Under pilot RLS run every `auth.cli` command on the admin host with `CARGOAI_DB_MAINTENANCE=1` and the
+   maintenance login's `DATABASE_URL`.
+5. Housekeeping: schedule `CARGOAI_DB_MAINTENANCE=1 python -m auth.cli purge` daily on the admin host with the
+   maintenance login. It deletes failed-attempt rows older than 24 h and sessions expired, idle or revoked more than
+   7 days ago, across all tenants, and prints only the counts. Under pilot RLS the API cannot do this cross-tenant
+   cleanup (each login only purges its own email key's attempts and its own user's old sessions); without pilot RLS
+   the API still purges at login.
 
 Rules: argon2id hashes, 12–128 character passwords not on the bundled common list, sessions idle 2 h / absolute 12 h,
-5 failures per email and 30 per client IP (memory only, per worker) in 15 minutes lead to a generic 429. Only the
-SHA-256 of the session token and of the email key are stored; IP addresses are never stored or logged.
+5 failures per email and 30 per client IP (memory only, per worker) in 15 minutes lead to a generic 429 (owner
+decisions Q7/Q9, 2026-12-12). Only the SHA-256 of the session token and of the email key are stored; IP addresses
+are never stored or logged.
+
+## LLM usage per company
+
+Every tenant's LLM usage is **OFF by default** (owner decision Q1, 2026-12-12). While it is OFF, no tenant content
+reaches OpenAI: carrier reply extraction, PDF/document extraction, screenshot transcription, AI column mapping and
+`/parse/spot` / `/parse/tender` answer 409 `LLM_DISABLED`, and the operator screen shows an "AI features are off" band with those
+buttons disabled. What stays available, entered or checked by the operator by hand: manual charge lines, XLSX parsing
+with known headers or saved mappings, the column-mapping editor, review, approval, comparison and quotation drafts.
+Pricing never uses the LLM.
+
+Only the host CLI changes the setting, after the tenant administrator's explicit written consent. The browser only
+shows the state. Under pilot RLS run these with `CARGOAI_DB_MAINTENANCE=1` and the maintenance login; the API login
+cannot switch LLM use on.
+
+```powershell
+python -m auth.cli llm-status --tenant-slug <slug>
+python -m auth.cli llm-enable --tenant-slug <slug> --admin-name "<name>" [--admin-title "<title>"] [--evidence-ref "signed form 2026-12-15"]
+python -m auth.cli llm-disable --tenant-slug <slug> --admin-name "<name>" [--reason "<text>"]
+```
+
+`llm-enable` prints the full consent text (version `llm-consent-v1`, English and Turkish) and requires typing
+`ENABLE <slug>`; there is no flag or environment bypass. It records the administrator's name, optional title and
+evidence reference, the consent version and the SHA-256 of the text shown in the append-only `tenant_llm_consents`
+table. `llm-disable` takes effect at once, without confirmation: no new provider call starts after it commits (a
+call already sent completes; multi-page jobs stop at the next page). `llm-status` is the only place the admin name
+is shown. Both directions are idempotent.
+
+The synthetic `demo-forwarder` tenant is turned ON by `python -m database.seed` with a recorded `SEED` consent
+(`demo-synthetic-v1`), so `start-backend.ps1` and `start-sales-demo.ps1` keep working; a demo database that was
+migrated but not reseeded shows AI as off. Each tenant also has a daily LLM call budget
+(`CARGOAI_LLM_DAILY_CALLS_PER_TENANT`, default 500).
