@@ -72,8 +72,10 @@ def disable(session, tenant_id, *, admin_name, reason=None, now=None):
     latest = repo.latest_consent(session, tenant_id)
     if not tenant.llm_usage_enabled and (latest is None or not latest.enabled):
         return None
-    # OFF rows record the version in force.
-    version = latest.consent_version if latest is not None and latest.consent_version in repo.ACCEPTED_VERSIONS \
+    # OFF rows record the version in force; the demo version only on the demo tenant (record_change refuses it
+    # elsewhere, and turning LLM use off must never fail).
+    in_force = latest.consent_version if latest is not None else None
+    version = in_force if in_force in CONSENT_TEXTS or (in_force == DEMO_VERSION and repo.is_demo_tenant(tenant)) \
         else CURRENT_VERSION
     return repo.record_change(session, tenant_id, enabled=False, channel="CLI", admin_name=admin_name,
                               reason=reason, consent_version=version, consent_text_sha256=text_sha256(version),

@@ -17,14 +17,18 @@ from sourcing.llm_budget import LLM_DISABLED_MESSAGE, LlmDisabled
 LLM_DISABLED_DETAIL = {"status": LlmDisabled.code, "error": LLM_DISABLED_MESSAGE, "metadata": {}}
 
 
+CONSENT_UNAVAILABLE = "Sourcing database/service unavailable"
+
+
 def tenant_llm_enabled(tenant_id: UUID) -> bool:
-    """Effective consent of one tenant in its own short transaction; any failure counts as OFF."""
+    """Effective consent of one tenant in its own short transaction. Fails closed: a database or pilot isolation
+    error never allows an LLM call; it answers 503 (like other routes) instead of a misleading 409 LLM_DISABLED."""
     from api import internal_sourcing  # late: internal_sourcing imports this module
     try:
         with session_scope(internal_sourcing.get_engine(), tenant_id) as session:
-            return llm_consent_repository.llm_enabled(session, tenant_id)
+            return llm_consent_repository.llm_enabled_or_raise(session, tenant_id)
     except Exception:
-        return False
+        raise HTTPException(503, CONSENT_UNAVAILABLE) from None
 
 
 def llm_allowed(tenant_id: UUID = Depends(internal_operator_access)) -> bool:

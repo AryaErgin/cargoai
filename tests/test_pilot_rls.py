@@ -166,6 +166,21 @@ def test_pilot_auth_transaction_revalidates_and_checks_the_role(verified_pilot, 
     assert connection.executed == []
 
 
+def test_stale_pilot_database_names_the_reprovision_step(verified_pilot, monkeypatch, caplog):
+    """Review fix 3: every transaction fails closed; the error and the server log name the re-provision step."""
+    import logging
+    caplog.set_level(logging.ERROR, logger="database.pilot_rls")
+    connection, tenant = _PilotConnection(), uuid4()
+    monkeypatch.setattr(verified_pilot, "_state", lambda conn: [])
+    with pytest.raises(PilotIsolationError, match="incomplete.*python -m database.pilot_rls"):
+        verified_pilot.begin_tenant_transaction(connection, tenant)
+    monkeypatch.setattr(verified_pilot, "_role_is_unsafe", lambda conn, role: True)
+    with pytest.raises(PilotIsolationError, match="non-owner.*alembic upgrade head"):
+        verified_pilot.begin_tenant_transaction(connection, tenant)
+    assert connection.executed == []
+    assert caplog.text.count("python -m database.pilot_rls") == 2 and str(tenant) not in caplog.text
+
+
 def test_session_passes_the_auth_dict_to_the_transaction(monkeypatch):
     import database.pilot_rls as rls
     from database.session import auth_session_scope

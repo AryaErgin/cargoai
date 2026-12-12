@@ -213,7 +213,11 @@ def test_auth_and_consent_grants_are_narrow(provisioned):
     assert grant("auth_login_attempts") == 'GRANT SELECT, INSERT, DELETE ON public."auth_login_attempts" TO "cargoai_app"'
     # Group 1 open item: the runtime role reads consent rows only and can never switch LLM use.
     assert 'REVOKE ALL ON public."tenant_llm_consents" FROM "cargoai_app"' in provisioned
-    assert grant("tenant_llm_consents") == 'GRANT SELECT ON public."tenant_llm_consents" TO "cargoai_app"'
+    # Review fix: column-level SELECT of the state only, never the admin name, title, evidence or reason.
+    assert grant("tenant_llm_consents") == ('GRANT SELECT (tenant_id,sequence_no,enabled,channel,consent_version,'
+                                            'created_at) ON public."tenant_llm_consents" TO "cargoai_app"')
+    for column in ("admin_name", "admin_title", "evidence_ref", "reason", "consent_text_sha256"):
+        assert column not in grant("tenant_llm_consents")
     assert "llm_usage_enabled" not in grant("tenants")
     assert grant("tenants") == ('GRANT SELECT, UPDATE (rfq_sender_name,rfq_sender_email,rfq_sender_phone,'
                                 'default_customer_role,quote_presentation,inland_fees_vat_display,updated_at) '
@@ -231,7 +235,13 @@ def test_unsafe_role_check_lists_forbidden_auth_and_consent_privileges():
             ("auth_sessions", "id", "UPDATE"), ("auth_sessions", "created_at", "UPDATE"),
             ("auth_login_attempts", "", "UPDATE"), ("tenant_llm_consents", "", "INSERT"),
             ("tenant_llm_consents", "", "UPDATE"), ("tenant_llm_consents", "", "DELETE"),
-            ("tenants", "llm_usage_enabled", "UPDATE")} == forbidden
+            ("tenants", "llm_usage_enabled", "UPDATE"),
+            ("tenant_llm_consents", "admin_name", "SELECT"), ("tenant_llm_consents", "admin_title", "SELECT"),
+            ("tenant_llm_consents", "evidence_ref", "SELECT"), ("tenant_llm_consents", "reason", "SELECT")} == forbidden
+    # The runtime SELECT columns and the private consent columns never overlap; the gate reads only granted ones.
+    from database.repositories.llm_consent_repository import STATE_COLUMNS
+    assert STATE_COLUMNS == pilot_rls.CONSENT_RUNTIME_COLUMNS
+    assert not set(pilot_rls.CONSENT_RUNTIME_COLUMNS) & set(pilot_rls.CONSENT_PRIVATE_COLUMNS)
     granted = {name: grants for name, grants in pilot_rls.AUTH_GRANTS.items()}
     # The forbidden columns and the granted UPDATE columns never overlap.
     for table, column, privilege in forbidden:

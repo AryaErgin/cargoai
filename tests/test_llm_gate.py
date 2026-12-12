@@ -296,6 +296,44 @@ def test_settings_endpoint_in_demo_mode(operator_api, sourcing_world):
         assert secret not in response.text
 
 
+@pytest.mark.parametrize("error", [RuntimeError("db down"), "isolation"])
+def test_consent_db_errors_are_503_and_never_reach_a_provider(attached, operator_api, openai_constructions,
+                                                              monkeypatch, error):
+    """Review fix 4: a DB outage / pilot isolation error is 503 (not a misleading 409 LLM_DISABLED), fail closed."""
+    from api import internal_sourcing, main
+    from database.pilot_rls import PilotIsolationError
+    a, api = attached, operator_api
+    failure = PilotIsolationError("The pilot tenant policy set is incomplete") if error == "isolation" else error
+
+    def broken(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(consent, "_state", broken)
+    calls = []
+    main.app.dependency_overrides[internal_sourcing.get_extractor] = lambda: SimpleNamespace(
+        model="fake", extract=tripwire(calls, "extract"))
+    for response in (api.get(SETTINGS), api.post(f"/internal/sourcing/quotes/{a.quote}/extract", json={}),
+                     _doc(a, api, "paper-offer.pdf")):
+        assert response.status_code == 503, response.text
+        assert response.json() == {"detail": "Sourcing database/service unavailable"}
+    assert calls == [] and openai_constructions == []
+    assert budget_events(a.session, a.tenant) == []
+
+
+def test_tenant_llm_enabled_maps_session_failures_to_503(monkeypatch):
+    from fastapi import HTTPException
+    from api import internal_sourcing, llm_access
+    from uuid import uuid4
+
+    def no_engine():
+        raise RuntimeError("DATABASE_URL unreachable")
+
+    monkeypatch.setattr(internal_sourcing, "get_engine", no_engine)
+    with pytest.raises(HTTPException) as refused:
+        llm_access.tenant_llm_enabled(uuid4())
+    assert refused.value.status_code == 503 and refused.value.detail == "Sourcing database/service unavailable"
+
+
 def test_settings_endpoint_requires_operator_access(sourcing_world, monkeypatch):
     from fastapi.testclient import TestClient
     from api import main

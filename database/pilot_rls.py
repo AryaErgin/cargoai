@@ -1,5 +1,6 @@
 """Explicit PostgreSQL provisioning and transaction checks for authenticated pilot tenants."""
 import argparse
+import logging
 import os
 import re
 from uuid import UUID
@@ -10,8 +11,17 @@ from database.base import Base
 import database.models  # register all current business tables
 
 
+logger = logging.getLogger(__name__)
+
+
 class PilotIsolationError(RuntimeError):
     pass
+
+
+def _refuse_stale(message):
+    # The API maps this to a generic 503; the server log names the fix (no tenant data in the line).
+    logger.error("Pilot RLS check failed: %s", message)
+    raise PilotIsolationError(message)
 
 
 # Pilot login tables: own category with setting-keyed fences (plan 2026-12-12 tenant-llm-consent-and-auth-rls, 6.1).
@@ -26,6 +36,12 @@ PROTECTED_TABLES = TENANT_TABLES + AUTH_TABLES
 # (only the host CLI under the maintenance role records LLM consent).
 APPEND_ONLY_TABLES = frozenset({"sourcing_events", "rate_events", "tenant_llm_consents"})
 RUNTIME_READ_ONLY_TABLES = frozenset({"tenant_llm_consents"})
+# Column-level SELECT for the runtime role on the consent table: the state only (the LLM gate and the browser
+# settings read these). Never the admin name, title, evidence reference, reason or text digest.
+CONSENT_RUNTIME_COLUMNS = ("tenant_id", "sequence_no", "enabled", "channel", "consent_version", "created_at")
+CONSENT_PRIVATE_COLUMNS = ("admin_name", "admin_title", "evidence_ref", "reason")
+REPROVISION_HINT = ("rerun `python -m database.pilot_rls --runtime-role ROLE --apply` (and --maintenance-role) "
+                    "after `alembic upgrade head`")
 
 
 def _setting(name, cast=""):
@@ -71,6 +87,7 @@ RUNTIME_FORBIDDEN = (
     ("auth_login_attempts", "", "UPDATE"),
     ("tenant_llm_consents", "", "INSERT"), ("tenant_llm_consents", "", "UPDATE"), ("tenant_llm_consents", "", "DELETE"),
     ("tenants", "llm_usage_enabled", "UPDATE"),
+    *(("tenant_llm_consents", column, "SELECT") for column in CONSENT_PRIVATE_COLUMNS),
 )
 
 
@@ -236,9 +253,12 @@ def begin_tenant_transaction(connection, tenant_id, auth=None):
         raise PilotIsolationError("A verified tenant UUID is required for a pilot transaction")
     role, login = connection.exec_driver_sql("SELECT current_user, session_user").one()
     if role != login or _role_is_unsafe(connection, role):
-        raise PilotIsolationError("The application needs a dedicated non-owner role without elevated privileges")
+        # A database provisioned by an older release (e.g. table-level SELECT on the consent table) lands here too.
+        _refuse_stale("The application needs a dedicated non-owner role without elevated privileges; "
+                      "if the role is correct, " + REPROVISION_HINT)
     if not _policy_set_complete(state):
-        raise PilotIsolationError("The pilot tenant policy set is incomplete")
+        # Every transaction (the whole API, not only login) fails closed until provisioning is rerun.
+        _refuse_stale("The pilot tenant policy set is incomplete; " + REPROVISION_HINT)
     if auth is None:
         connection.execute(text("""
             SELECT pg_catalog.set_config('search_path','pg_catalog,public,pg_temp',true),
@@ -305,6 +325,8 @@ def provision(connection, role):
         if name == "tenants":
             # Never llm_usage_enabled: only the host CLI (maintenance role) switches LLM use.
             grants = "SELECT, UPDATE (rfq_sender_name,rfq_sender_email,rfq_sender_phone,default_customer_role,quote_presentation,inland_fees_vat_display,updated_at)"
+        elif name == "tenant_llm_consents":
+            grants = "SELECT (" + ",".join(CONSENT_RUNTIME_COLUMNS) + ")"
         elif name in RUNTIME_READ_ONLY_TABLES:
             grants = "SELECT"
         elif name in APPEND_ONLY_TABLES:

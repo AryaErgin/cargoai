@@ -289,6 +289,23 @@ def _privilege(pg, monkeypatch, table, privilege):
                               {"t": "public." + table, "p": privilege})
 
 
+def _column_privilege(pg, monkeypatch, table, column, privilege="SELECT"):
+    with as_maintenance(pg, monkeypatch) as session:
+        return session.scalar(text("SELECT pg_catalog.has_column_privilege('demo_app', CAST(:t AS regclass), "
+                                   "CAST(:c AS text), :p)"), {"t": "public." + table, "c": column, "p": privilege})
+
+
+def test_runtime_role_reads_consent_state_but_not_admin_columns(pg, rls):
+    from database.repositories import llm_consent_repository as consent
+    with session_scope(pg.app, pg.a) as session:  # demo tenant: SEED consent
+        assert consent.llm_enabled_or_raise(session, pg.a) is True
+        assert consent.current_state(session, pg.a)["enabled"] is True
+    for column in ("admin_name", "admin_title", "evidence_ref", "reason"):
+        with pytest.raises(DBAPIError) as error, session_scope(pg.app, pg.a) as session:
+            session.execute(text(f"SELECT {column} FROM tenant_llm_consents"))
+        assert "permission denied" in str(error.value)
+
+
 def test_reprovisioning_an_old_style_database_drops_old_policies_and_grants(pg, rls, monkeypatch):
     setting = "nullif(pg_catalog.current_setting('cargoai.tenant_id', true), '')::uuid"
     with pg.admin.begin() as conn:  # what the tenant/global categories installed before Q8
@@ -319,6 +336,11 @@ def test_reprovisioning_an_old_style_database_drops_old_policies_and_grants(pg, 
                              ("tenant_llm_consents", "UPDATE"), ("tenant_llm_consents", "DELETE")):
         assert not _privilege(pg, monkeypatch, table, privilege), (table, privilege)
     assert _privilege(pg, monkeypatch, "auth_login_attempts", "INSERT")
+    # Review fix 5: the stale table-level SELECT on the consent table is replaced by state columns only.
+    assert not _privilege(pg, monkeypatch, "tenant_llm_consents", "SELECT")
+    for column in ("admin_name", "admin_title", "evidence_ref", "reason"):
+        assert not _column_privilege(pg, monkeypatch, "tenant_llm_consents", column), column
+    assert _column_privilege(pg, monkeypatch, "tenant_llm_consents", "enabled")
     monkeypatch.setenv("CARGOAI_DB_MAINTENANCE", "0")
     with auth_session_scope(pg.app, login_email=EMAILS["a1"]) as session:
         assert counts(session)["auth_users"] == 1

@@ -63,5 +63,8 @@ def check_startup() -> str:
         raise AuthConfigError("CARGOAI_PASSWORD_LOGIN=1 cannot be combined with " + " / ".join(demo_flags_set())
                               + "; pilot login and the local demo are mutually exclusive")
     # Password login runs together with pilot RLS (Q8 decided 2026-12-12: the auth tables have their own RLS
-    # category). Missing auth policies fail closed in the first auth transaction ("incomplete", login 503).
+    # category). Startup opens no database connection: a pilot database whose policy set or grants are stale
+    # (e.g. `alembic upgrade head` without rerunning `python -m database.pilot_rls ... --apply`) makes EVERY
+    # transaction fail closed ("incomplete" / unsafe role), so the whole API answers 503, not only login, until
+    # provisioning is rerun. `database.pilot_rls` logs the re-provision step on each refused transaction.
     return validate_frontend_origin(frontend_origin(), pilot=pilot)

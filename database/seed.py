@@ -114,10 +114,12 @@ def seed_demo(session):
 
 def seed_demo_llm_consent(session, tenant_id):
     """The synthetic demo tenant runs with LLM use ON through a recorded SEED consent (plan Q1). Idempotent:
-    a rerun adds no row while the demo is already ON; it turns a demo that was switched OFF back ON."""
-    tenant, latest = session.get(Tenant, tenant_id), llm_consent_repository.latest_consent(session, tenant_id)
-    if (tenant.llm_usage_enabled and latest is not None and latest.enabled
-            and latest.consent_version in llm_consent_repository.ACCEPTED_VERSIONS):
+    a rerun adds no row while the demo is already ON. A host CLI decision (latest row channel `CLI`, on or off)
+    is never overridden: after `llm-disable` the demo stays OFF until the CLI turns it on again."""
+    latest = llm_consent_repository.latest_consent(session, tenant_id)
+    if latest is not None and latest.channel == "CLI":
+        return False
+    if llm_consent_repository.llm_enabled(session, tenant_id):
         return False
     llm_consent_repository.record_change(session, tenant_id, enabled=True, channel="SEED",
                                          admin_name="CargoAI demo seed (synthetic data)",

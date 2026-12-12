@@ -154,9 +154,90 @@ def test_query_error_is_off(sourcing_session, monkeypatch, caplog):
         raise RuntimeError("db down")
 
     monkeypatch.setattr(repo, "_latest", broken)
+    monkeypatch.setattr(repo, "_latest_state", broken)  # what the gate reads (state columns only)
     assert repo.llm_enabled(sourcing_session, tenant) is False
-    assert repo.current_state(sourcing_session, tenant)["enabled"] is False
+    # Review fix 4: the browser state no longer reports a DB error as OFF; the route answers 503 instead.
+    with pytest.raises(RuntimeError):
+        repo.current_state(sourcing_session, tenant)
+    with pytest.raises(RuntimeError):
+        repo.llm_enabled_or_raise(sourcing_session, tenant)
     assert str(tenant) not in caplog.text
+
+
+def test_gate_and_state_select_only_the_runtime_columns(sourcing_engine):
+    from sqlalchemy import event
+    statements = []
+    with Session(sourcing_engine) as session:
+        tenant = create_tenant(session, name="A", slug="llm-a").id
+        _change(session, tenant, admin_title="CEO", evidence_ref="form 1")
+        session.commit()
+        listener = lambda conn, cursor, statement, *rest: statements.append(statement)  # noqa: E731
+        event.listen(sourcing_engine, "before_cursor_execute", listener)
+        try:
+            assert repo.llm_enabled(session, tenant) is True
+            assert repo.current_state(session, tenant)["enabled"] is True
+        finally:
+            event.remove(sourcing_engine, "before_cursor_execute", listener)
+    consent_sql = [s for s in statements if "tenant_llm_consents" in s]
+    assert consent_sql
+    for statement in consent_sql:
+        for column in ("admin_name", "admin_title", "evidence_ref", "reason", "consent_text_sha256"):
+            assert column not in statement, statement
+
+
+# --- demo version / SEED channel only for the demo tenant (review fix 1) --------------------------------------
+
+def _raw(session, tenant, *, version, channel, enabled=True):
+    session.add(TenantLlmConsent(tenant_id=tenant.id, sequence_no=1, enabled=enabled, channel=channel,
+                                 admin_name="X", consent_version=version, consent_text_sha256="0" * 64))
+    tenant.llm_usage_enabled = True
+    session.flush()
+
+
+@pytest.mark.parametrize("version, channel", [(DEMO_VERSION, "SEED"), (DEMO_VERSION, "CLI"),
+                                              (CURRENT_VERSION, "SEED")])
+def test_demo_version_or_seed_row_on_another_tenant_is_off(sourcing_session, version, channel):
+    tenant = create_tenant(sourcing_session, name="A", slug="llm-a")
+    _raw(sourcing_session, tenant, version=version, channel=channel)
+    assert repo.llm_enabled(sourcing_session, tenant.id) is False
+    assert repo.current_state(sourcing_session, tenant.id)["enabled"] is False
+
+
+def test_demo_version_counts_only_as_the_demo_seed(sourcing_session):
+    demo = _demo(sourcing_session) or sourcing_session.get(Tenant, UUID(seed_demo(sourcing_session)["tenant_id"]))
+    assert repo.llm_enabled(sourcing_session, demo.id) is True  # SEED + demo tenant
+    # A CLI row carrying the demo version is not a recorded admin consent: OFF even on the demo tenant.
+    sourcing_session.add(TenantLlmConsent(tenant_id=demo.id, sequence_no=99, enabled=True, channel="CLI",
+                                          admin_name="X", consent_version=DEMO_VERSION,
+                                          consent_text_sha256=text_sha256(DEMO_VERSION)))
+    sourcing_session.flush()
+    assert repo.llm_enabled(sourcing_session, demo.id) is False
+
+
+@pytest.mark.parametrize("version, channel, enabled", [(DEMO_VERSION, "SEED", True), (DEMO_VERSION, "CLI", False),
+                                                       (CURRENT_VERSION, "SEED", True)])
+def test_record_change_refuses_demo_consent_for_other_tenants(sourcing_session, version, channel, enabled):
+    tenant = create_tenant(sourcing_session, name="A", slug="llm-a").id
+    with pytest.raises(ValueError, match="demo tenant"):
+        _change(sourcing_session, tenant, enabled, version=version, channel=channel)
+    assert sourcing_session.scalar(select(TenantLlmConsent)) is None
+    assert sourcing_session.get(Tenant, tenant).llm_usage_enabled is False
+
+
+def test_record_change_refuses_enabling_the_demo_version_outside_the_seed(sourcing_session):
+    demo_id = UUID(seed_demo(sourcing_session)["tenant_id"])
+    with pytest.raises(ValueError, match="demo seed"):
+        _change(sourcing_session, demo_id, True, version=DEMO_VERSION, channel="CLI")
+    assert len(list(sourcing_session.scalars(select(TenantLlmConsent)))) == 1
+
+
+def test_disable_never_writes_the_demo_version_for_another_tenant(sourcing_session):
+    from auth import llm_consent
+    tenant = create_tenant(sourcing_session, name="A", slug="llm-a")
+    _raw(sourcing_session, tenant, version=DEMO_VERSION, channel="SEED")  # legacy row from before the fix
+    row = llm_consent.disable(sourcing_session, tenant.id, admin_name="Ayse Admin")
+    assert (row.enabled, row.channel, row.consent_version) == (False, "CLI", CURRENT_VERSION)
+    assert sourcing_session.get(Tenant, tenant.id).llm_usage_enabled is False
 
 
 def test_sequence_increments_per_tenant(sourcing_session):
@@ -249,6 +330,23 @@ def test_seed_existing_demo_without_consent_row(sourcing_engine):
         session.commit()
         seed_demo(session)
         assert len(list(session.scalars(select(TenantLlmConsent)))) == 1
+
+
+def test_reseed_never_overrides_a_cli_decision(sourcing_session):
+    """Review fix 2: re-seeding after an explicit CLI OFF (or ON) adds no SEED row."""
+    from auth import llm_consent
+    demo_id = UUID(seed_demo(sourcing_session)["tenant_id"])
+    llm_consent.disable(sourcing_session, demo_id, admin_name="Ayse Admin")
+    assert repo.llm_enabled(sourcing_session, demo_id) is False
+    seed_demo(sourcing_session)
+    assert repo.llm_enabled(sourcing_session, demo_id) is False
+    rows = list(sourcing_session.scalars(select(TenantLlmConsent).order_by(TenantLlmConsent.sequence_no)))
+    assert [(r.channel, r.enabled) for r in rows] == [("SEED", True), ("CLI", False)]
+    llm_consent.enable(sourcing_session, demo_id, admin_name="Ayse Admin")
+    seed_demo(sourcing_session)
+    assert repo.llm_enabled(sourcing_session, demo_id) is True
+    assert [r.channel for r in sourcing_session.scalars(select(TenantLlmConsent)
+                                                        .order_by(TenantLlmConsent.sequence_no))] == ["SEED", "CLI", "CLI"]
 
 
 # --- host CLI (T1.5) ------------------------------------------------------------------------------------------
