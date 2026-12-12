@@ -371,6 +371,18 @@ export const TR = {
   "Carrier draft": "Taşıyıcı taslağı",
   "Carrier request draft": "Taşıyıcı talep taslağı",
   "Copy the draft": "Taslağı kopyala",
+  // Pilot login
+  "Operator login": "Operatör girişi",
+  "Email": "E-posta",
+  "Password": "Şifre",
+  "Sign in": "Giriş yap",
+  "Signing in…": "Giriş yapılıyor…",
+  "Invalid email or password.": "E-posta veya şifre hatalı.",
+  "Too many attempts. Try again later.": "Çok fazla deneme. Daha sonra tekrar deneyin.",
+  "Password login is not enabled on this server.": "Bu sunucuda şifreyle giriş açık değil.",
+  "The login service could not be reached. Try again.": "Giriş servisine ulaşılamadı. Tekrar deneyin.",
+  "Accounts are created by your administrator. There is no self-registration.": "Hesapları yöneticiniz oluşturur. Kendi kendine kayıt yoktur.",
+  "Log out": "Çıkış yap",
 } as const;
 
 /** Turkish labels for codes shown through `h()`; unknown codes fall back to the humanized code. */

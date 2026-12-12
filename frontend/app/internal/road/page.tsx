@@ -2,7 +2,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { apiBaseUrl, errorFromResponse } from "../../../lib/pricing";
+import { redirectToLogin } from "../../../lib/session";
 import "../sourcing/operator.css";
+import SessionBar from "../SessionBar";
 import { LanguageProvider, LanguageSwitch, useT, type Message } from "../../../lib/i18n";
 
 type Preview = {subject: string; body: string; language: "tr" | "en"; mode: "FTL" | "LTL"};
@@ -33,7 +35,8 @@ function Road() {
     const controller = new AbortController();
     async function options() {
       try {
-        const response = await fetch(apiBaseUrl() + "/internal/road/options", {cache: "no-store", signal: controller.signal});
+        const response = await fetch(apiBaseUrl() + "/internal/road/options", {cache: "no-store", credentials: "include", signal: controller.signal});
+        if (response.status === 401) { redirectToLogin(); return; }
         if (response.status === 403) { setDisabled(true); return; }
         const data = await response.json();
         if (!response.ok) throw errorFromResponse(response.status, data);
@@ -57,11 +60,12 @@ function Road() {
     setBusy(true); setError(""); setPreview(null); setCopyState("");
     try {
       const response = await fetch(apiBaseUrl() + "/internal/road/rfq-preview", {
-        method: "POST", cache: "no-store", headers: {"Content-Type": "application/json"},
+        method: "POST", cache: "no-store", credentials: "include", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({language: value("language"), origin: place("origin"), destination: place("destination"),
           pickup_date: value("pickup_date"), delivery_by: value("delivery_by") || null, commodity: value("commodity"),
           gross_weight_kg: value("gross_weight_kg"), load}),
       });
+      if (response.status === 401) { redirectToLogin(); return; }
       if (response.status === 403) { setDisabled(true); return; }
       const data = await response.json();
       if (!response.ok) throw errorFromResponse(response.status, data);
@@ -79,7 +83,7 @@ function Road() {
   }
 
   return <main className="op-workspace"><header className="site-header">
-    <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">C</span>CargoAI</a><LanguageSwitch/></header>
+    <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">C</span>CargoAI</a><SessionBar/><LanguageSwitch/></header>
     <div className="op-column">
     <a href="/internal/sourcing">← {t("Operator workspace")}</a><h1>{t("Road freight request")}</h1>
     {disabled && <p role="alert">{t("This screen needs local demo operator access.")}</p>}

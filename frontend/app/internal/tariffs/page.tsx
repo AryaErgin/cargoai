@@ -5,6 +5,7 @@ import { inland, type Family, type TariffVersion } from "../../../lib/internalSo
 import { AccessDisabled, Notice, Pager, useAction, useResource } from "../sourcing/state";
 import { LanguageProvider, LanguageSwitch, useT } from "../../../lib/i18n";
 import "../sourcing/operator.css";
+import SessionBar from "../SessionBar";
 import MappingEditor from "./MappingEditor";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -185,7 +186,7 @@ function TariffsWorkspace() {
   const [disabled, setDisabled] = useState(false);
   const deny = useCallback(() => setDisabled(true), []);
   return <main className="op-workspace"><header className="site-header">
-    <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">C</span>CargoAI</a><LanguageSwitch/></header>
+    <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">C</span>CargoAI</a><SessionBar/><LanguageSwitch/></header>
     <div className="op-column"><h1>{t("Inland haulage tariffs")}</h1>
       <aside className="verification-notice" role="note">{t("Internal operator mode - shows trucker tariffs and buy prices")}</aside>
       {disabled ? <section className="op-card"><h2>{t("Operator mode is disabled")}</h2>

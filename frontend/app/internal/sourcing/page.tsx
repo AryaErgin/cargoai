@@ -8,6 +8,7 @@ import Reminders from "./Reminders";
 import { AccessDisabled } from "./state";
 import { LanguageProvider, LanguageSwitch, useT } from "../../../lib/i18n";
 import "./operator.css";
+import SessionBar from "../SessionBar";
 
 const tabs = ["Reply inbox","Quote review","RFQ drafts","Offer comparison","Reminders"] as const;
 function Workspace() {
@@ -19,7 +20,7 @@ function Workspace() {
   const deny = useCallback(() => setDisabled(true),[]);
   const allow = useCallback(() => setReady(true),[]);
   return <main className="op-workspace"><header className="site-header">
-    <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">C</span>CargoAI</a><LanguageSwitch/></header>
+    <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">C</span>CargoAI</a><SessionBar/><LanguageSwitch/></header>
     <div className="op-column"><h1>{t("Carrier sourcing")}</h1>
     <aside className="verification-notice" role="note">{process.env.NEXT_PUBLIC_SALES_DEMO === "1" &&
       <strong>Demo verisi · </strong>}{t("Internal operator mode - shows carrier data and buy prices")}</aside>

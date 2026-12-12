@@ -1,4 +1,5 @@
 /** Operator-only client. Keep imports of this module inside the internal workspace. */
+import { LoginRequired, redirectToLogin } from "./session";
 import { ApiError, apiBaseUrl, errorFromResponse } from "./pricing";
 
 type Parser<T> = (input: unknown) => T;
@@ -117,11 +118,13 @@ export class OperatorModeDisabled extends Error {
 const root = () => apiBaseUrl() + "/internal/sourcing";
 async function request(path: string, init: RequestInit = {}, base = root()) {
   let response: Response;
-  try { response = await fetch(base + path, {...init, cache: "no-store"}); }
+  // Cookies are sent so a pilot login session reaches the operator API; the local demo sets no cookie.
+  try { response = await fetch(base + path, {...init, cache: "no-store", credentials: "include"}); }
   catch (error) {
     if (init.signal?.aborted) throw error;
     throw new ApiError("Could not reach the operator API.", 0);
   }
+  if (response.status === 401) { redirectToLogin(); throw new LoginRequired(); }
   if (response.status === 403) throw new OperatorModeDisabled();
   if (!response.ok) throw errorFromResponse(response.status, await response.json().catch(() => null));
   return response;

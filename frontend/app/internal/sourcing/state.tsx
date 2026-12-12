@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { OperatorModeDisabled, pageSize } from "../../../lib/internalSourcing";
 import { useT } from "../../../lib/i18n";
+import { LoginRequired } from "../../../lib/session";
 
 export const AccessDisabled = createContext<() => void>(() => {});
 export const human = (value: string) => value.toLowerCase().replaceAll("_", " ");
@@ -16,6 +17,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
       if (!controller.signal.aborted) setState({load, value});
     }, error => {
       if (controller.signal.aborted) return;
+      if (error instanceof LoginRequired) return;  // the browser is already going to the login page
       if (error instanceof OperatorModeDisabled) disabled();
       else setState({load, error: error instanceof Error ? error.message : "Could not load records."});
     });
@@ -40,6 +42,7 @@ export function useAction() {
       if (alive.current) done(value);
     } catch (failure) {
       if (!alive.current) return;
+      if (failure instanceof LoginRequired) return;
       if (failure instanceof OperatorModeDisabled) disabled();
       else setError(failure instanceof Error ? failure : new Error("The action failed."));
     } finally {

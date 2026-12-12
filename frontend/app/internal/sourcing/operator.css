@@ -42,3 +42,5 @@
 .op-badge-ok { background: #e3f4e6; }
 .op-language { margin-left: auto; display: flex; gap: 0.25rem; }
 .op-language button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.op-session { display: flex; gap: 0.5rem; align-items: center; margin-left: auto; }
+.op-session + .op-language { margin-left: 0.5rem; }
