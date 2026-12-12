@@ -32,10 +32,10 @@ def _fx(w, tenant=None):
                              rate=D(value), effective_from=date(2026, 11, 1), effective_to=date(2026, 11, 30))
 
 
-def _stored_rate(w, tenant=None, valid_to=date(2026, 11, 30)):
+def _stored_rate(w, tenant=None, valid_to=date(2026, 11, 30), sheet_valid_to=None):
     tenant = tenant or w.tenant_id
     sheet = create_rate_sheet(w.session, tenant, name="Nov", mode="OCEAN_FCL", source_type="MANUAL", status="ACTIVE",
-                              valid_from=date(2026, 11, 1), valid_to=valid_to)
+                              valid_from=date(2026, 11, 1), valid_to=sheet_valid_to or valid_to)
     rate = create_rate(w.session, tenant, rate_sheet_id=sheet.id, mode="OCEAN_FCL", status="ACTIVE",
                        origin_location_id=w.locations["TRMER"], destination_location_id=w.locations["CNSHA"],
                        equipment_type_id=w.equipment["40HC"], valid_from=date(2026, 11, 1), valid_to=valid_to)
@@ -356,3 +356,35 @@ def test_dangerous_goods_leaves_stored_components_missing_instead_of_failing(sou
     with pytest.raises(InvalidSourcingRequest):
         d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"], "overrides": {
             "FREIGHT": {"kind": "RATE", "id": str(_stored_rate(w).id)}}})
+
+
+def test_valid_until_follows_the_sheet_end_of_an_open_rate(sourcing_world):
+    w = sourcing_world
+    _fx(w)
+    _stored_rate(w, valid_to=None, sheet_valid_to=date(2026, 11, 25))
+    _tariff(w, [("gebze kocaeli", "15000", None)])
+    _fee(w)
+    request = _request(w)
+    assert d2d.preview(w.session, w.tenant_id, request.id, {"excluded": ["DELIVERY"]})["valid_until"] == "2026-11-25"
+
+
+def test_expired_selected_offer_falls_through_and_explicit_pick_is_refused(sourcing_world):
+    w = sourcing_world
+    quote, freight, haulage, rfq = _offer(w, term="EXW", pickup=GEBZE, delivery="Pudong, Shanghai")
+    review.update_quote_line(w.session, w.tenant_id, quote.id, haulage.id, {"component": "DELIVERY",
+                             "reason_code": "CARRIER_CLARIFIED"}, now=FIXED_NOW)
+    _accept(w, quote, freight, haulage)
+    issues = validate_quote(w.session, w.tenant_id, quote, now=FIXED_NOW)
+    ids = {str(freight.id), str(haulage.id)}
+    acks = sorted({i["code"] for i in issues if i["severity"] == "ACK" and (not i["line_id"] or i["line_id"] in ids)})
+    review.approve_quote(w.session, w.tenant_id, quote.id, {"acknowledged_warnings": acks}, now=FIXED_NOW)
+    request = sourcing_repo.get_quote_request(w.session, w.tenant_id, rfq.quote_request_id)
+    request.selected_carrier_quote_id = quote.id
+    request.effective_date = date(2026, 12, 5)  # the offer ends 2026-11-30
+    w.session.flush()
+    preview = d2d.preview(w.session, w.tenant_id, request.id, {})
+    assert _by(preview)["FREIGHT"]["source_kind"] != "CARRIER_OFFER"
+    assert "SELECTED_OFFER_NOT_VALID" in {i["code"] for i in preview["issues"]}
+    with pytest.raises(InvalidSourcingRequest):
+        d2d.preview(w.session, w.tenant_id, request.id,
+                    {"overrides": {"FREIGHT": {"kind": "CARRIER_OFFER", "id": str(quote.id)}}})

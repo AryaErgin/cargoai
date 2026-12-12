@@ -13,6 +13,7 @@ guessed: the component stays MISSING and lists the candidate rows for the operat
 `assemble` recomputes the preview, rejects a different token with 409 `STALE_PREVIEW` and persists a
 DOOR_TO_DOOR `Quote` (DRAFT) whose `calculation_json` keeps the full source snapshot.
 """
+from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -22,7 +23,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
-from database.models import CarrierQuoteLine, InlandTariffRow, Quote, QuoteLine, Rate, ServiceFee
+from database.models import CarrierQuoteLine, InlandTariffRow, Quote, QuoteLine, Rate, RateCharge, ServiceFee
 from database.repositories import inland_tariff_repository as tariffs
 from database.repositories._scoped import scoped_statement
 from database.repositories.carrier_reply_repository import get_carrier_quote
@@ -103,6 +104,11 @@ class _Resolver:
             if explicit:
                 raise InvalidSourcingRequest("The offer is not an approved offer for this request")
             return None
+        if not _valid_on(offer, self.request.effective_date):
+            if explicit:
+                raise InvalidSourcingRequest("The offer is not valid on the shipment date")
+            self.issues.append(_issue("SELECTED_OFFER_NOT_VALID", "INFO", component=component))
+            return None
         lines = self.session.scalars(select(CarrierQuoteLine).where(
             CarrierQuoteLine.tenant_id == self.tenant_id, CarrierQuoteLine.carrier_quote_id == offer.id,
             CarrierQuoteLine.status == "ACCEPTED", CarrierQuoteLine.component == component,
@@ -149,11 +155,19 @@ class _Resolver:
                 {"kind": "STORED_RATE", "rate_id": str(result.selected_rate_id),
                  "rate_charge_id": str(line.rate_charge_id), "basis": line.basis, "quantity": str(line.quantity)}))
         return {"rate_id": result.selected_rate_id, "charges": by_component, "unresolved": sorted(set(unresolved)),
-                "valid_to": self._rate_valid_to(result.selected_rate_id)}, None
+                "valid_to": self._rate_valid_to(result)}, None
 
-    def _rate_valid_to(self, rate_id):
-        rate = self.session.scalar(scoped_statement(Rate, self.tenant_id).where(Rate.id == rate_id))
-        return rate.valid_to if rate else None
+    def _rate_valid_to(self, result):
+        """Earliest end of the rate, its sheet and the charges actually priced (None when all are open)."""
+        ends = []
+        end = (result.rate_selection_metadata or {}).get("effective_valid_to")
+        if end:
+            ends.append(date.fromisoformat(end))
+        charge_ids = [line.rate_charge_id for line in result.line_items]
+        if charge_ids:
+            ends.extend(value for value in self.session.scalars(select(RateCharge.valid_to).where(
+                RateCharge.tenant_id == self.tenant_id, RateCharge.id.in_(charge_ids))) if value)
+        return min(ends) if ends else None
 
     def _stored_component(self, code, category):
         choices = CHARGE_COMPONENTS.get(code, ())
