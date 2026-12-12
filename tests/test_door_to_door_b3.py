@@ -384,7 +384,7 @@ def _columns(connection, table):
 def test_0013_up_down_up_on_sqlite(sourcing_world, sourcing_engine):
     sourcing_world.session.close()
     with sourcing_engine.begin() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0014_auth"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0015_llm"
         assert _columns(connection, "customer_quotation_drafts")["carrier_quote_id"]["nullable"] is True
         command.downgrade(config(connection), "0012_inland")
         assert "delivery_address" not in _columns(connection, "quote_requests")
@@ -487,7 +487,7 @@ def test_0013_downgrade_guard(sourcing_world, sourcing_engine, kind):
         with sourcing_engine.begin() as connection:
             command.downgrade(config(connection), "0012_inland")
     with sourcing_engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0014_auth"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0015_llm"
 
 
 def test_0013_downgrade_with_plain_data_keeps_rows(sourcing_world, sourcing_engine):

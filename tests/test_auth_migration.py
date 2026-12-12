@@ -40,12 +40,13 @@ def test_revision_chain():
     from alembic.script import ScriptDirectory
     script = ScriptDirectory.from_config(Config("alembic.ini"))
     assert script.get_revision("0014_auth").down_revision == "0013_d2d"
-    assert script.get_heads() == ["0014_auth"]
+    assert script.get_revision("0015_llm").down_revision == "0014_auth"
+    assert script.get_heads() == ["0015_llm"]
 
 
 def test_upgrade_downgrade_upgrade_on_sqlite(sourcing_engine):
     with sourcing_engine.begin() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0014_auth"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0015_llm"
         assert AUTH_TABLES <= set(inspect(connection).get_table_names())
         command.downgrade(_config(connection), "0013_d2d")
         assert not AUTH_TABLES & set(inspect(connection).get_table_names())

@@ -6,6 +6,8 @@ from sqlalchemy import select
 
 from database.models import (Tenant, Location, LocationGroup, LocationGroupMember, EquipmentType,
                              EquipmentAlias, Supplier, ChargeType, SourceDocument)
+from auth.llm_consent import DEMO_VERSION, text_sha256
+from database.repositories import llm_consent_repository
 from database.repositories.tenant_repository import create_tenant, set_rfq_sender
 from database.repositories.rate_repository import create_rate_sheet, create_rate, create_rate_charge
 from database.repositories.pricing_rule_repository import create_pricing_rule
@@ -54,6 +56,7 @@ def seed_demo(session):
         seed_charge_types(session)
         seed_demo_fx(session, existing.id)
         sourcing = seed_demo_sourcing(session, existing.id)
+        seed_demo_llm_consent(session, existing.id)
         return {"tenant_id": str(existing.id), "created": False, "demo_only": True, "sourcing": sourcing}
     tenant = create_tenant(session, name="Demo Forwarder", slug="demo-forwarder", timezone="UTC")
     equipment = {}
@@ -103,9 +106,23 @@ def seed_demo(session):
                         rule_type="PERCENT_MARKUP", value=Decimal("12"))
     seed_demo_fx(session, tenant.id)
     sourcing = seed_demo_sourcing(session, tenant.id)
+    seed_demo_llm_consent(session, tenant.id)
     return {"tenant_id": str(tenant.id), "created": True, "demo_only": True,
             "locations": 4, "equipment_types": 8, "charge_types": len(CHARGES), "rates": 1, "rate_charges": 3, "exchange_rates": 2,
             "sourcing": sourcing}
+
+
+def seed_demo_llm_consent(session, tenant_id):
+    """The synthetic demo tenant runs with LLM use ON through a recorded SEED consent (plan Q1). Idempotent:
+    a rerun adds no row while the demo is already ON; it turns a demo that was switched OFF back ON."""
+    tenant, latest = session.get(Tenant, tenant_id), llm_consent_repository.latest_consent(session, tenant_id)
+    if (tenant.llm_usage_enabled and latest is not None and latest.enabled
+            and latest.consent_version in llm_consent_repository.ACCEPTED_VERSIONS):
+        return False
+    llm_consent_repository.record_change(session, tenant_id, enabled=True, channel="SEED",
+                                         admin_name="CargoAI demo seed (synthetic data)",
+                                         consent_version=DEMO_VERSION, consent_text_sha256=text_sha256(DEMO_VERSION))
+    return True
 
 
 def seed_demo_fx(session, tenant_id):

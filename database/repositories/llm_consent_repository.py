@@ -1,0 +1,109 @@
+"""Per-tenant LLM consent state (plan Q1). Deterministic; fails closed.
+
+The effective state is ON only when the tenant is active, `tenants.llm_usage_enabled` is true and the latest
+consent row (highest `sequence_no`) is enabled with an accepted consent version. Anything else is OFF, including
+a missing tenant, a missing row and a database error. Admin names never leave this module's callers' host CLI.
+"""
+import logging
+import re
+from datetime import datetime
+
+from sqlalchemy import func, select
+
+from auth.llm_consent import CONSENT_TEXTS, DEMO_VERSION
+from database.base import utcnow
+from database.models import Tenant, TenantLlmConsent
+from database.models.llm_consent import CONSENT_CHANNELS
+from database.repositories._scoped import require_tenant
+
+logger = logging.getLogger(__name__)
+
+ACCEPTED_VERSIONS = frozenset(CONSENT_TEXTS) | {DEMO_VERSION}
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _latest(session, tenant_id):
+    return session.scalar(select(TenantLlmConsent).where(TenantLlmConsent.tenant_id == require_tenant(tenant_id))
+                          .order_by(TenantLlmConsent.sequence_no.desc()).limit(1))
+
+
+def _effective(tenant, latest):
+    return bool(tenant is not None and tenant.is_active is True and tenant.llm_usage_enabled is True
+                and latest is not None and latest.enabled is True and latest.consent_version in ACCEPTED_VERSIONS)
+
+
+def llm_enabled(session, tenant_id) -> bool:
+    """True only for an explicit, accepted, current consent. Never raises: any error counts as OFF."""
+    try:
+        tenant = session.execute(select(Tenant.is_active, Tenant.llm_usage_enabled)
+                                 .where(Tenant.id == require_tenant(tenant_id))).first()
+        return _effective(tenant, _latest(session, tenant_id) if tenant is not None else None)
+    except Exception as error:  # fail closed; no tenant data in the log line
+        logger.warning("LLM consent state unavailable (%s); treating as off", type(error).__name__)
+        return False
+
+
+def current_state(session, tenant_id) -> dict:
+    """Browser-safe state: never includes the admin name, title, evidence or reason."""
+    enabled = llm_enabled(session, tenant_id)
+    try:
+        latest = _latest(session, tenant_id)
+    except Exception as error:
+        logger.warning("LLM consent state unavailable (%s); treating as off", type(error).__name__)
+        latest = None
+    return {"enabled": enabled, "changed_at": latest.created_at if latest is not None else None,
+            "consent_version": latest.consent_version if latest is not None else None}
+
+
+def latest_consent(session, tenant_id):
+    """Host-only (CLI status): the latest row including the admin name."""
+    return _latest(session, tenant_id)
+
+
+def lock_tenant(session, tenant_id):
+    """Lock the tenant row; every LLM charge takes the same lock, so a committed OFF stops later calls."""
+    return session.scalar(select(Tenant).where(Tenant.id == require_tenant(tenant_id)).with_for_update())
+
+
+def _text(value, label, max_length, *, required=False):
+    if value is None and not required:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be text")
+    if any(not ch.isprintable() for ch in value):
+        raise ValueError(f"{label} must be a single line without control characters")
+    text = " ".join(value.split())
+    if required and not text:
+        raise ValueError(f"{label} must not be empty")
+    if len(text) > max_length:
+        raise ValueError(f"{label} must be at most {max_length} characters")
+    return text or None
+
+
+def record_change(session, tenant_id, *, enabled, channel, admin_name, consent_version, consent_text_sha256,
+                  admin_title=None, evidence_ref=None, reason=None, now: datetime | None = None):
+    """Append one consent row and mirror it on `tenants.llm_usage_enabled`, under the tenant row lock."""
+    if not isinstance(enabled, bool):
+        raise ValueError("enabled must be a boolean")
+    if channel not in CONSENT_CHANNELS:
+        raise ValueError("Unknown consent channel")
+    if consent_version not in ACCEPTED_VERSIONS:
+        raise ValueError("Unknown consent version")
+    if not isinstance(consent_text_sha256, str) or not _SHA256.fullmatch(consent_text_sha256):
+        raise ValueError("Consent text digest must be 64 lowercase hex characters")
+    values = {"admin_name": _text(admin_name, "Admin name", 200, required=True),
+              "admin_title": _text(admin_title, "Admin title", 100),
+              "evidence_ref": _text(evidence_ref, "Evidence reference", 200),
+              "reason": _text(reason, "Reason", 500)}
+    tenant = lock_tenant(session, tenant_id)
+    if tenant is None:
+        raise LookupError("Tenant not found")
+    sequence_no = (session.scalar(select(func.max(TenantLlmConsent.sequence_no))
+                                  .where(TenantLlmConsent.tenant_id == tenant.id)) or 0) + 1
+    row = TenantLlmConsent(tenant_id=tenant.id, sequence_no=sequence_no, enabled=enabled, channel=channel,
+                           consent_version=consent_version, consent_text_sha256=consent_text_sha256,
+                           created_at=now or utcnow(), **values)
+    tenant.llm_usage_enabled = enabled
+    session.add(row)
+    session.flush()
+    return row

@@ -275,7 +275,7 @@ def test_0013_downgrade_refuses_when_a_delivery_address_exists(sourcing_world, s
         with sourcing_engine.begin() as connection:
             command.downgrade(_config(connection), "0012_inland")
     with sourcing_engine.begin() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0014_auth"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0015_llm"
         assert connection.execute(text("SELECT count(*) FROM quote_requests WHERE delivery_address IS NOT NULL")).scalar() == 1
         connection.execute(text("UPDATE quote_requests SET delivery_address = NULL"))
         command.downgrade(_config(connection), "0012_inland")

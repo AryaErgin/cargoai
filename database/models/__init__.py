@@ -2,6 +2,7 @@ from database.models.auth import AuthLoginAttempt, AuthSession, AuthUser
 from database.models.inland_tariff import InlandTariffFamily, InlandTariffRow, InlandTariffVersion, ServiceFee
 from database.models.offer import CustomerQuotationDraft, ExtractionCorrection
 from database.models.tenant import Tenant
+from database.models.llm_consent import TenantLlmConsent
 from database.models.location import Location, LocationAlias, LocationGroup, LocationGroupMember
 from database.models.equipment import EquipmentType, EquipmentAlias
 from database.models.supplier import Supplier
@@ -23,4 +24,4 @@ __all__ = ["CustomerQuotationDraft", "ExtractionCorrection", "Tenant", "Location
            "SupplierContact", "SupplierLaneCapability", "CarrierRFQ", "CarrierReplyMessage",
            "CarrierQuote", "CarrierQuoteLine", "SourcingEvent", "CarrierReplyDocument", "QuoteLineSource",
            "InlandTariffFamily", "InlandTariffVersion", "InlandTariffRow", "ServiceFee",
-           "AuthUser", "AuthSession", "AuthLoginAttempt"]
+           "AuthUser", "AuthSession", "AuthLoginAttempt", "TenantLlmConsent"]

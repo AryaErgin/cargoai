@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, String, true
+from sqlalchemy import Boolean, CheckConstraint, String, false, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base, UUIDPrimaryKey, Timestamps
@@ -26,3 +26,6 @@ class Tenant(UUIDPrimaryKey, Timestamps, Base):
     # Inland haulage and customs service fees: excluded from the customer total with a "KDV hariç" note (4.1 #6).
     inland_fees_vat_display: Mapped[str] = mapped_column(INLAND_FEES_VAT_DISPLAY, default="EXCLUDED_WITH_NOTE",
                                                          server_default="EXCLUDED_WITH_NOTE")
+    # Plan Q1: LLM use on tenant content is OFF until the tenant admin consents (host CLI only). The effective
+    # state also needs an accepted latest `tenant_llm_consents` row: llm_consent_repository.llm_enabled.
+    llm_usage_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

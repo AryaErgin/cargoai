@@ -66,12 +66,15 @@ def set_database_tenant(session, transaction, connection):
 
 @event.listens_for(Session, "before_flush")
 def preserve_rate_history(session, flush_context, instances):
-    from database.models import RateSheet, Rate, RateCharge, ExchangeRate, RateEvent, SourcingEvent
+    from database.models import RateSheet, Rate, RateCharge, ExchangeRate, RateEvent, SourcingEvent, TenantLlmConsent
     historical_types = (RateSheet, Rate, RateCharge, ExchangeRate, RateEvent)
     for row in [*session.deleted, *session.dirty]:
         if isinstance(row, SourcingEvent) and (row in session.deleted
                                                or session.is_modified(row, include_collections=False)):
             raise ValueError("Sourcing audit is append-only; record a new event instead")
+        if isinstance(row, TenantLlmConsent) and (row in session.deleted
+                                                  or session.is_modified(row, include_collections=False)):
+            raise ValueError("LLM consent history is append-only; record a new consent change instead")
     for row in session.new:
         if isinstance(row, Rate):
             if row.status is None:
@@ -98,3 +101,5 @@ def reject_historical_bulk_changes(state):
             raise ValueError("Rate history is append-only; create a new version instead")
         if table is not None and table.name == "sourcing_events":
             raise ValueError("Sourcing audit is append-only; record a new event instead")
+        if table is not None and table.name == "tenant_llm_consents":
+            raise ValueError("LLM consent history is append-only; record a new consent change instead")

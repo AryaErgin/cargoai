@@ -109,7 +109,7 @@ def test_0012_downgrade_guard_blocks_active_version_or_fee(sourcing_world, sourc
         with sourcing_engine.begin() as connection:
             command.downgrade(config(connection), "0011_selection")
     with sourcing_engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0014_auth"  # head; the whole failed downgrade rolled back
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0015_llm"  # head; the whole failed downgrade rolled back
         table = "inland_tariff_versions" if kind == "version" else "service_fees"
         assert connection.execute(text(f"SELECT count(*) FROM {table}")).scalar() >= 1
     with sourcing_engine.begin() as connection:  # closed fees and draft versions do not block
