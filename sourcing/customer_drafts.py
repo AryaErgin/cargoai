@@ -15,6 +15,7 @@ from database.repositories.carrier_reply_repository import get_carrier_quote
 from database.repositories.sourcing_repository import get_quote_request
 from pricing.pricing_engine import price_quote
 from pricing.charge_scope import single_line
+from pricing.money import money
 from sourcing.customer_quote_template import (assert_customer_safe, assert_no_contact_details, render_customer_draft,
                                                render_d2d_draft)
 from sourcing.events import record_event
@@ -155,7 +156,7 @@ def create_d2d_customer_draft(session, tenant_id, quote_request_id, payload, *, 
         "body": body, "acknowledged_warnings": snapshot.get("acknowledged_warnings", [])})
     record_event(session, tenant_id, "QUOTE_REQUEST", request.id, "CUSTOMER_DRAFT_CREATED", channel,
                  details={"draft_id": str(draft.id), "quote_id": str(quote.id), "kind": "DOOR_TO_DOOR"})
-    return {"draft_id": str(draft.id), "subject": subject, "body": body, "sell_total": str(quote.sell_total),
+    return {"draft_id": str(draft.id), "subject": subject, "body": body, "sell_total": str(money(quote.sell_total)),
             "currency": quote.currency, "excluded_components": snapshot["excluded"]}
 
 

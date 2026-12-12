@@ -414,6 +414,7 @@ def test_repeated_assemble_returns_the_same_quote_and_stored_lines_keep_quantity
     first = d2d.assemble(w.session, w.tenant_id, request.id, submit)
     second = d2d.assemble(w.session, w.tenant_id, request.id, submit)
     assert first["quote_id"] == second["quote_id"] and second["existing"] is True and first["existing"] is False
+    assert first["sell_total"] == second["sell_total"] == "4551.46"
     assert len(w.session.scalars(select(Quote).where(Quote.quote_kind == "DOOR_TO_DOOR")).all()) == 1
     freight = w.session.scalar(select(QuoteLine).where(QuoteLine.quote_id == UUID(first["quote_id"]),
                                                        QuoteLine.description == "FREIGHT OCEAN_FREIGHT"))

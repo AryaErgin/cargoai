@@ -96,6 +96,25 @@ def customer_draft(request_id: UUID, body: dict, tenant_id: UUID = operator):
     return execute(create_customer_draft, tenant_id, request_id, body, channel="API")
 
 
+@router.post("/quote-requests/{request_id}/door-to-door/preview")
+def door_to_door_preview(request_id: UUID, body: dict, tenant_id: UUID = operator):
+    """Operator-only door-to-door breakdown with buy amounts and sources (never on customer routes)."""
+    from sourcing.door_to_door import preview
+    return execute(preview, tenant_id, request_id, body)
+
+
+@router.post("/quote-requests/{request_id}/door-to-door/assemble")
+def door_to_door_assemble(request_id: UUID, body: dict, tenant_id: UUID = operator):
+    from sourcing.door_to_door import assemble
+    return execute(assemble, tenant_id, request_id, body, channel="API")
+
+
+@router.post("/quote-requests/{request_id}/door-to-door/customer-draft")
+def door_to_door_customer_draft(request_id: UUID, body: dict, tenant_id: UUID = operator):
+    from sourcing.customer_drafts import create_d2d_customer_draft
+    return execute(create_d2d_customer_draft, tenant_id, request_id, body, channel="API")
+
+
 @router.get("/customer-drafts/{draft_id}/eml")
 def customer_eml(draft_id: UUID, tenant_id: UUID = operator):
     from sourcing.customer_drafts import export_customer_eml

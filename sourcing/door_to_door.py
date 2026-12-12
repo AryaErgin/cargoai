@@ -443,7 +443,7 @@ def assemble(session, tenant_id, quote_request_id, payload, *, channel="CLI"):
     for existing in session.scalars(scoped_statement(Quote, tenant_id).where(
             Quote.quote_request_id == request.id, Quote.quote_kind == "DOOR_TO_DOOR", Quote.status == "DRAFT")):
         if (existing.calculation_json or {}).get("preview_token") == form.preview_token:
-            return {"quote_id": str(existing.id), "sell_total": str(existing.sell_total), "currency": existing.currency,
+            return {"quote_id": str(existing.id), "sell_total": str(money(existing.sell_total)), "currency": existing.currency,
                     "valid_until": valid_until, "existing": True}
     quote = Quote(tenant_id=tenant_id, customer_id=request.customer_id, quote_request_id=request.id,
                   currency=result.currency, quote_kind="DOOR_TO_DOOR", buy_total=result.buy_total,
