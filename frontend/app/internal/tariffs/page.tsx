@@ -4,6 +4,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { inland, type Family, type TariffVersion } from "../../../lib/internalSourcing";
 import { AccessDisabled, human, Notice, Pager, useAction, useResource } from "../sourcing/state";
 import "../sourcing/operator.css";
+import MappingEditor from "./MappingEditor";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const value = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? "").trim();
@@ -115,6 +116,7 @@ function VersionView({id}: {id: string}) {
       className={i.severity === "BLOCKING" ? "field-error" : undefined}>{human(i.severity)}: {human(i.code)}</li>)}</ul>}
     {v.status === "DRAFT" && v.rows_count === 0 && <button disabled={action.busy} onClick={() => void action.run(
       () => inland.mapColumns(v.version_id), data.refresh)}>Propose column mapping (AI, needs acknowledgement)</button>}
+    <MappingEditor version={v} saved={data.refresh}/>
     {v.amounts_to_confirm > 0 && <p className="field-warning">{v.amounts_to_confirm} ambiguous amounts need confirmation before activation.</p>}
     <div className="op-table"><table><thead><tr><th>Place</th><th>Port</th><th>Equipment</th><th>Weight band</th><th>Amount</th></tr></thead>
       <tbody>{v.rows.map(row => <tr key={row.row_id}><td>{row.place_text}</td><td>{row.port_text}</td><td>{row.equipment}</td>

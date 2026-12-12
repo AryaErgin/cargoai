@@ -105,3 +105,50 @@ it("still lets the operator reject a draft when the diff cannot load",async()=>{
   await screen.findByText("Version rejected.");
   expect(JSON.parse(mock.mock.calls.find(([u])=>u.endsWith("/reject"))![1]!.body as string)).toEqual({reason:"Wrong file"});
 });
+
+it("lets the operator enter a column mapping for an unmapped sheet and sends the server contract",async()=>{
+  const unmapped={...summary,rows_count:0,mapping_source:null,content_available:true,issues:[{code:"TARIFF_NO_ROWS",severity:"BLOCKING",params:{}}],
+    mapping:{sheets:[{sheet:"Fiyatlar",mapping:null,origin:null},{sheet:"Notlar",mapping:null,origin:null}]}};
+  const mock=stub((url,init)=>{
+    if(url.includes("/versions/v2?")) return json({...unmapped,rows:[]});
+    if(url.endsWith("/versions/v2/mapping")&&init?.method==="POST") return json({...unmapped,rows_count:3,mapping_source:"MANUAL"});
+    return undefined;
+  });
+  render(<TariffsPage/>);
+  await screen.findByRole("button",{name:"Draft 1"});
+  fireEvent.click(btn("Draft 1"));
+  await screen.findByText("Edit column mapping");
+  const form=screen.getByRole("form",{name:"Column mapping for Fiyatlar"});
+  const field=(label:string,value:string)=>fireEvent.change(within(form).getByLabelText(label),{target:{value}});
+  field("Header row","2");
+  field("Province (il) column","a");
+  field("District (ilçe) column","B");
+  field("Port column","C");
+  fireEvent.click(within(form).getByRole("button",{name:"Save column mapping"}));
+  expect(within(form).getByRole("alert").textContent).toContain("at least one equipment");
+  field("40HC price column","C");
+  fireEvent.click(within(form).getByRole("button",{name:"Save column mapping"}));
+  expect(within(form).getByRole("alert").textContent).toContain("only once");
+  field("40HC price column","E");
+  field("40HC currency","TRY");
+  fireEvent.click(within(form).getByRole("button",{name:"Save column mapping"}));
+  await waitFor(()=>expect(mock.mock.calls.some(([u])=>u.endsWith("/versions/v2/mapping"))).toBe(true));
+  const call=mock.mock.calls.find(([u])=>u.endsWith("/versions/v2/mapping"))!;
+  expect(JSON.parse(call[1]!.body as string)).toEqual({mappings:{Fiyatlar:{header_row:2,place_col:null,province_col:"A",
+    district_col:"B",port_col:"C",currency_col:null,weight_col:null,weight_unit:null,
+    equipment_columns:[{equipment:"40HC",column:"E",currency:"TRY"}]}}});
+});
+
+it("prefills the detected mapping of a draft sheet",async()=>{
+  const detected={header_row:1,place_col:null,province_col:"A",district_col:"B",port_col:"C",currency_col:"G",weight_col:null,
+    weight_unit:null,equipment_columns:[{equipment:"40HC",column:"F",currency:null}]};
+  stub(url=>url.includes("/versions/v2?") ? json({...summary,content_available:true,
+    mapping:{sheets:[{sheet:"Tarife",mapping:detected,origin:"DETECTED"}]},rows:[row]}) : undefined);
+  render(<TariffsPage/>);
+  await screen.findByRole("button",{name:"Draft 1"});
+  fireEvent.click(btn("Draft 1"));
+  await screen.findByText("Edit column mapping");
+  const form=screen.getByRole("form",{name:"Column mapping for Tarife"});
+  expect((within(form).getByLabelText("40HC price column") as HTMLInputElement).value).toBe("F");
+  expect((within(form).getByLabelText("Currency column") as HTMLInputElement).value).toBe("G");
+});

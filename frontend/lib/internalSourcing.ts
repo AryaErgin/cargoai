@@ -203,9 +203,15 @@ export const operator = {
 // --- Inland haulage tariffs and service fees (operator only) ---------------------------------------------------
 const internalRoot = () => apiBaseUrl() + "/internal";
 const tariffIssue = shape({code: id, severity: choice(severities), params: optional(record)});
+const haulageMapping = shape({header_row: integer, place_col: textOrNull, province_col: textOrNull,
+  district_col: textOrNull, port_col: textOrNull, currency_col: textOrNull, weight_col: textOrNull, weight_unit: textOrNull,
+  equipment_columns: list(shape({equipment: str, column: str, currency: textOrNull}))});
+export type HaulageMapping = ReturnType<typeof haulageMapping>;
 const versionSummary = shape({version_id: id, family_id: id, version_no: integer, status: choice(["DRAFT","ACTIVE","SUPERSEDED","REJECTED"]),
   valid_from: str, valid_to: textOrNull, created_from: str, adjustment_percent: textOrNull, original_filename: textOrNull,
-  rows_count: count, amounts_to_confirm: count, issues: list(tariffIssue), mapping_source: textOrNull});
+  rows_count: count, amounts_to_confirm: count, issues: list(tariffIssue), mapping_source: textOrNull,
+  mapping: optional(shape({sheets: list(shape({sheet: str, mapping: optional(haulageMapping), origin: textOrNull}))})),
+  content_available: optional(bool)});
 const tariffRow = shape({row_id: id, place_text: str, port_text: str, equipment: textOrNull, weight_max_kg: textOrNull,
   amount: textOrNull, amount_text: textOrNull, currency: str, basis: str, cell_ref: textOrNull});
 export const parseFamily = shape({family_id: id, name: str, direction: choice(["PRE_CARRIAGE","ON_CARRIAGE","BOTH"]),
@@ -248,6 +254,8 @@ export const inland = {
       headers: {"Content-Type": "application/octet-stream"}, body: file}, internalRoot());
     return versionSummary(await response.json());
   },
+  confirmMapping: (key: string, mappings: Record<string, HaulageMapping>) =>
+    ipost(T + "/versions/" + part(key) + "/mapping", {mappings}, versionSummary),
   mapColumns: (key: string) => ipost(T + "/versions/" + part(key) + "/map-columns", {}, versionSummary),
   confirmAmount: (key: string, row: string, value: string) =>
     ipost(T + "/versions/" + part(key) + "/rows/" + part(row) + "/confirm-amount", {amount: value}, versionSummary),
