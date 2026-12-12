@@ -115,9 +115,9 @@ export class OperatorModeDisabled extends Error {
   constructor() { super("Operator mode is disabled. Enable local internal operator access on the backend."); }
 }
 const root = () => apiBaseUrl() + "/internal/sourcing";
-async function request(path: string, init: RequestInit = {}) {
+async function request(path: string, init: RequestInit = {}, base = root()) {
   let response: Response;
-  try { response = await fetch(root() + path, {...init, cache: "no-store"}); }
+  try { response = await fetch(base + path, {...init, cache: "no-store"}); }
   catch (error) {
     if (init.signal?.aborted) throw error;
     throw new ApiError("Could not reach the operator API.", 0);
@@ -197,4 +197,65 @@ export const operator = {
   rfq: (key: string, action: "update" | "approve" | "mark-sent" | "cancel", body = {}) =>
     post("/rfqs/" + part(key) + "/" + action, body, parseRfq),
   eml: (key: string, from: string) => fileBlob("/rfqs/" + part(key) + "/eml?" + new URLSearchParams({from_address: from}),"message/rfc822"),
+};
+
+
+// --- Inland haulage tariffs and service fees (operator only) ---------------------------------------------------
+const internalRoot = () => apiBaseUrl() + "/internal";
+const tariffIssue = shape({code: id, severity: choice(severities), params: optional(record)});
+const versionSummary = shape({version_id: id, family_id: id, version_no: integer, status: choice(["DRAFT","ACTIVE","SUPERSEDED","REJECTED"]),
+  valid_from: str, valid_to: textOrNull, created_from: str, adjustment_percent: textOrNull, original_filename: textOrNull,
+  rows_count: count, amounts_to_confirm: count, issues: list(tariffIssue), mapping_source: textOrNull});
+const tariffRow = shape({row_id: id, place_text: str, port_text: str, equipment: textOrNull, weight_max_kg: textOrNull,
+  amount: textOrNull, amount_text: textOrNull, currency: str, basis: str, cell_ref: textOrNull});
+export const parseFamily = shape({family_id: id, name: str, direction: choice(["PRE_CARRIAGE","ON_CARRIAGE","BOTH"]),
+  supplier_name: textOrNull, default_currency: textOrNull, active_version: nullable(versionSummary), draft_version_ids: list(id)});
+const parseVersion = (input: unknown) => ({...versionSummary(input), rows: list(tariffRow)(record(input).rows)});
+const diffItem = shape({row_key: id, kind: str, place_text: textOrNull, port_text: textOrNull, old_amount: textOrNull,
+  new_amount: textOrNull, old_currency: textOrNull, new_currency: textOrNull, pct: textOrNull});
+const parseDiff = (input: unknown) => {
+  const data = record(input);
+  const summary = shape({added: count, removed: count, changed: count, unchanged: count, pct_min: textOrNull,
+    pct_median: textOrNull, pct_max: textOrNull})(data.summary);
+  const kind = str(data.kind);
+  const items = kind === "changed" ? list(diffItem)(data.items) : list(tariffRow)(data.items).map(row => ({row_key: row.row_id,
+    kind, place_text: row.place_text, port_text: row.port_text, old_amount: kind === "removed" ? row.amount : null,
+    new_amount: kind === "added" ? row.amount : null, old_currency: row.currency, new_currency: row.currency, pct: null}));
+  return {kind, total: count(data.total), items, summary, issues: list(tariffIssue)(data.issues)};
+};
+export const parseFee = shape({fee_id: id, code: str, port_name: textOrNull, amount: str, currency: str, valid_from: str,
+  valid_to: textOrNull, is_active: bool});
+export type Family = ReturnType<typeof parseFamily>;
+export type TariffVersion = ReturnType<typeof parseVersion>;
+export type TariffDiff = ReturnType<typeof parseDiff>;
+export type Fee = ReturnType<typeof parseFee>;
+export type UploadParams = {family_id?: string; family_name?: string; direction?: string; valid_from: string;
+  valid_to?: string; default_currency?: string; filename?: string};
+const iget = async <T>(path: string, parse: Parser<T>, signal?: AbortSignal) =>
+  parse(await (await request(path, {signal}, internalRoot())).json());
+const ipost = async <T>(path: string, body: unknown, parse: Parser<T>) => parse(await (await request(path,
+  {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}, internalRoot())).json());
+const T = "/inland-tariffs";
+export const inland = {
+  families: (signal?: AbortSignal) => iget(T, list(parseFamily), signal),
+  version: (key: string, offset: number, signal?: AbortSignal) =>
+    iget(T + "/versions/" + part(key) + "?" + new URLSearchParams({limit: String(pageSize), offset: String(offset)}), parseVersion, signal),
+  diff: (key: string, kind: string, signal?: AbortSignal) =>
+    iget(T + "/versions/" + part(key) + "/diff?" + new URLSearchParams({kind, limit: "100"}), parseDiff, signal),
+  upload: async (params: UploadParams, file: File) => {
+    const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+    const response = await request(T + "/upload?" + query, {method: "POST",
+      headers: {"Content-Type": "application/octet-stream"}, body: file}, internalRoot());
+    return versionSummary(await response.json());
+  },
+  mapColumns: (key: string) => ipost(T + "/versions/" + part(key) + "/map-columns", {}, versionSummary),
+  confirmAmount: (key: string, row: string, value: string) =>
+    ipost(T + "/versions/" + part(key) + "/rows/" + part(row) + "/confirm-amount", {amount: value}, versionSummary),
+  activate: (key: string, acks: string[]) => ipost(T + "/versions/" + part(key) + "/activate", {acknowledged_warnings: acks}, versionSummary),
+  reject: (key: string, reason: string) => ipost(T + "/versions/" + part(key) + "/reject", {reason}, versionSummary),
+  adjust: (family: string, body: {percent: string; valid_from: string; reason: string}) =>
+    ipost(T + "/families/" + part(family) + "/adjust", body, versionSummary),
+  fees: (signal?: AbortSignal) => iget("/service-fees", list(parseFee), signal),
+  createFee: (body: {code: string; amount: string; currency: string; valid_from: string}) => ipost("/service-fees", body, parseFee),
+  closeFee: (key: string, validTo: string) => ipost("/service-fees/" + part(key) + "/close", validTo ? {valid_to: validTo} : {}, parseFee),
 };

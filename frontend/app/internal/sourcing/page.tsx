@@ -25,7 +25,8 @@ export default function OperatorWorkspace() {
       : <AccessDisabled.Provider value={deny}>
         <nav className="op-nav" aria-label="Operator views">{tabs.map(t => <button disabled={!ready} key={t}
           aria-pressed={tab===t} onClick={() => {setTab(t);setQuote(null);}}>{t}</button>)}
-          {ready && <a href="/internal/road">Road freight · FTL/LTL</a>}</nav>
+          {ready && <a href="/internal/road">Road freight · FTL/LTL</a>}
+          {ready && <a href="/internal/tariffs">Inland tariffs</a>}</nav>
         {tab === "Reply inbox" && <ReplyInbox ready={allow} openQuote={id => {setQuote(id);setTab("Quote review");}}/>}
         {tab === "Quote review" && <QuoteReview initialId={quote}/>}
         {tab === "RFQ drafts" && <RfqDrafts/>}
