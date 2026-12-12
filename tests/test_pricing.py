@@ -565,6 +565,8 @@ def client(session, scenario, monkeypatch):
     monkeypatch.setattr(api, "get_engine", lambda: session.get_bind())
     import api.lookups as lookups
     monkeypatch.setattr(lookups, "get_engine", lambda: session.get_bind())
+    from api import internal_sourcing  # /parse/* resolves the tenant's LLM consent (plan Q1)
+    monkeypatch.setattr(internal_sourcing, "get_engine", lambda: session.get_bind())
     monkeypatch.setenv("CARGOAI_LOCAL_DEMO", "1")
     monkeypatch.setenv("CARGOAI_DEMO_TENANT_ID", str(scenario[0].tenant_id))
     return TestClient(api.app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))

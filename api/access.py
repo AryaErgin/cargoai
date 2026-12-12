@@ -46,7 +46,8 @@ def internal_access():
     raise HTTPException(403, "Rate administration requires authenticated internal company access")
 
 
-def _session_tenant(request: Request) -> UUID:
+def session_tenant(request: Request) -> UUID:
+    """Pilot session cookie -> tenant id (401 LOGIN_REQUIRED, 403 inactive company, 503 unavailable)."""
     from api import internal_sourcing
     from auth import config, service
     if config.demo_flags_set():  # startup forbids this combination; fail closed if it happens anyway
@@ -68,7 +69,7 @@ def internal_operator_access(request: Request = None) -> UUID:
     if password_login_enabled():
         if request is None:
             raise HTTPException(403, "Carrier sourcing review requires internal operator access")
-        return _session_tenant(request)
+        return session_tenant(request)
     if os.environ.get("CARGOAI_LOCAL_INTERNAL_OPERATOR") != "1" or request is None:
         raise HTTPException(403, "Carrier sourcing review requires internal operator access")
     _require_loopback(request, purpose="Carrier sourcing review")

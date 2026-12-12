@@ -7,9 +7,9 @@ disabled".
 """
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 
-from api.access import internal_operator_access
+from api.access import internal_operator_access, local_demo_tenant, session_tenant
 from database.repositories import llm_consent_repository
 from database.session import session_scope
 from sourcing.llm_budget import LLM_DISABLED_MESSAGE, LlmDisabled
@@ -34,6 +34,37 @@ def llm_allowed(tenant_id: UUID = Depends(internal_operator_access)) -> bool:
 def require_llm(allowed: bool = Depends(llm_allowed)) -> None:
     if not allowed:
         raise HTTPException(409, LLM_DISABLED_DETAIL)
+
+
+def parse_tenant(request: Request) -> UUID:
+    """Tenant of a `/parse/*` call: the pilot session in pilot mode (never the env tenant), otherwise the
+    local demo (loopback + CARGOAI_LOCAL_DEMO=1)."""
+    from auth.config import password_login_enabled
+    if password_login_enabled():
+        return session_tenant(request)
+    return local_demo_tenant(request)
+
+
+def require_parse_llm(tenant_id: UUID = Depends(parse_tenant)) -> UUID:
+    """`require_llm` for `/parse/*`, keyed on `parse_tenant`. Returns the tenant for the budget charge."""
+    if not tenant_llm_enabled(tenant_id):
+        raise HTTPException(409, LLM_DISABLED_DETAIL)
+    return tenant_id
+
+
+def charge_parse(tenant_id: UUID, purpose: str) -> None:
+    """One metered call for a `/parse/*` request, in its own transaction under the tenant lock (central gate)."""
+    from api import internal_sourcing
+    from sourcing.exceptions import SourcingError
+    from sourcing.llm_budget import charge_llm_call
+    try:
+        with session_scope(internal_sourcing.get_engine(), tenant_id) as session:
+            charge_llm_call(session, tenant_id, purpose, "API")
+    except SourcingError as error:
+        raise HTTPException(error.http_status, {"status": error.code, "error": str(error),
+                                                "metadata": error.metadata}) from None
+    except Exception:
+        raise HTTPException(503, "LLM budget service unavailable") from None
 
 
 class DisabledProvider:

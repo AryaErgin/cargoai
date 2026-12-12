@@ -320,3 +320,116 @@ def test_pilot_tenant_isolation_of_llm_state(pilot_world, openai_constructions):
     finally:
         main.app.dependency_overrides.clear()
     assert openai_constructions == []
+
+
+# --- /parse/*: tenant resolution, gate and budget ------------------------------------------------------------
+
+@pytest.fixture
+def parse_api(sourcing_world, sourcing_engine, monkeypatch):
+    from fastapi.testclient import TestClient
+    from api import internal_sourcing, main
+    calls = []
+    monkeypatch.setattr(main, "parse_spot_rfq", lambda text: calls.append(("spot", text)) or {"origin": "Shanghai"})
+    monkeypatch.setattr(main, "parse_freight_tender", lambda text: calls.append(("tender", text)) or {"lots": []})
+    monkeypatch.setattr(internal_sourcing, "get_engine", lambda: sourcing_engine)
+    monkeypatch.setenv("CARGOAI_LOCAL_DEMO", "1")
+    monkeypatch.setenv("CARGOAI_DEMO_TENANT_ID", str(sourcing_world.tenant_id))
+    sourcing_world.session.commit()
+    return SimpleNamespace(client=TestClient(main.app, **LOOPBACK), calls=calls, world=sourcing_world)
+
+
+def _purposes(world, tenant_id=None):
+    return [e.details["purpose"] for e in budget_events(world.session, tenant_id or world.tenant_id)]
+
+
+def test_parse_needs_a_tenant(monkeypatch):
+    from fastapi.testclient import TestClient
+    from api import main
+    for flag in ("CARGOAI_LOCAL_DEMO", "CARGOAI_PASSWORD_LOGIN"):
+        monkeypatch.delenv(flag, raising=False)
+    monkeypatch.setattr(main, "parse_spot_rfq", lambda text: pytest.fail("no provider call without a tenant"))
+    client = TestClient(main.app, **LOOPBACK)
+    assert client.post("/parse/spot", json={"text": "40HC Shanghai"}).status_code == 403
+    assert client.post("/parse/tender", json={"text": "40HC Shanghai"}).status_code == 403
+
+
+def test_parse_on_demo_charges_one_call_each(parse_api):
+    p = parse_api
+    spot = p.client.post("/parse/spot", json={"text": "40HC Shanghai to Mersin"})
+    assert spot.status_code == 200 and spot.json() == {"type": "spot_rfq", "result": {"origin": "Shanghai"}}
+    assert _purposes(p.world) == ["SPOT_PARSE"]
+    assert p.client.post("/parse/tender", json={"text": "Tender lots"}).status_code == 200
+    assert _purposes(p.world) == ["SPOT_PARSE", "TENDER_PARSE"]
+    assert p.calls == [("spot", "40HC Shanghai to Mersin"), ("tender", "Tender lots")]
+
+
+@pytest.mark.parametrize("text", ["   ", "x" * 20_001])
+def test_parse_rejects_bad_text_without_a_charge(parse_api, text):
+    p = parse_api
+    assert p.client.post("/parse/spot", json={"text": text}).status_code == 400
+    assert p.client.post("/parse/tender", json={"text": text}).status_code == 400
+    assert _purposes(p.world) == [] and p.calls == []
+
+
+def test_parse_on_an_off_demo_tenant(parse_api):
+    p = parse_api
+    set_llm(p.world.session, p.world.tenant_id, False)
+    for path in ("/parse/spot", "/parse/tender"):
+        response = p.client.post(path, json={"text": "40HC Shanghai"})
+        assert response.status_code == 409 and response.json() == {"detail": OFF}
+    assert p.calls == [] and _purposes(p.world) == []
+
+
+def test_parse_daily_budget_exhausted(parse_api, monkeypatch):
+    p = parse_api
+    monkeypatch.setenv("CARGOAI_LLM_DAILY_CALLS_PER_TENANT", "1")
+    assert p.client.post("/parse/spot", json={"text": "first"}).status_code == 200
+    response = p.client.post("/parse/spot", json={"text": "second"})
+    assert response.status_code == 409 and response.json()["detail"]["status"] == "LLM_DAILY_BUDGET_EXHAUSTED"
+    assert p.calls == [("spot", "first")]
+
+
+def test_parse_central_gate_when_consent_changes_after_the_route_gate(parse_api, monkeypatch):
+    from api import llm_access
+    p = parse_api
+    set_llm(p.world.session, p.world.tenant_id, False)
+    monkeypatch.setattr(llm_access, "tenant_llm_enabled", lambda tenant_id: True)  # stale early check
+    response = p.client.post("/parse/spot", json={"text": "40HC"})
+    assert response.status_code == 409 and response.json()["detail"]["status"] == "LLM_DISABLED"
+    assert p.calls == []
+
+
+def test_parse_in_pilot_mode(pilot_world, monkeypatch, sourcing_world):
+    from api import main
+    from test_auth_operator_access import ORIGIN, client
+    calls = []
+    monkeypatch.setattr(main, "parse_spot_rfq", lambda text: calls.append(text) or {"origin": "Shanghai"})
+    headers = {"Origin": ORIGIN}
+    anonymous = client()
+    response = anonymous.post("/parse/spot", json={"text": "40HC"}, headers=headers)
+    assert response.status_code == 401 and response.json() == {"status": "LOGIN_REQUIRED"}
+    b = client("ops@b.example")  # pilot-b: no consent
+    response = b.post("/parse/spot", json={"text": "40HC"}, headers=headers)
+    assert response.status_code == 409 and response.json() == {"detail": OFF}
+    a = client("ops@a.example")  # demo tenant: SEED consent
+    assert a.post("/parse/spot", json={"text": "40HC"}, headers=headers).status_code == 200
+    assert calls == ["40HC"] and _purposes(sourcing_world, pilot_world["a"]) == ["SPOT_PARSE"]
+    assert _purposes(sourcing_world, pilot_world["b"]) == []
+    # The env tenant is never used in pilot mode, even on loopback with the demo tenant configured.
+    monkeypatch.setenv("CARGOAI_DEMO_TENANT_ID", str(pilot_world["a"]))
+    from fastapi.testclient import TestClient
+    local = TestClient(main.app, **LOOPBACK)
+    assert local.post("/parse/spot", json={"text": "40HC"}, headers=headers).status_code == 401
+
+
+def test_parse_pilot_origin_and_body_bound(pilot_world):
+    from api import main
+    from test_auth_operator_access import ORIGIN, client
+    a = client("ops@a.example")
+    for headers in ({}, {"Origin": "https://evil.example"}):
+        response = a.post("/parse/spot", json={"text": "40HC"}, headers=headers)
+        assert response.status_code == 403 and response.json() == {"status": "ORIGIN_REJECTED"}
+    too_big = str(main.pilot_max_body_bytes() + 1)
+    response = a.post("/parse/tender", content=b"{}", headers={"Origin": ORIGIN, "Content-Type": "application/json",
+                                                              "Content-Length": too_big})
+    assert response.status_code == 413 and response.json() == {"status": "BODY_TOO_LARGE"}

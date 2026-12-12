@@ -489,10 +489,18 @@ def test_database_health_success_and_failure(engine, monkeypatch):
 def test_existing_parse_endpoints_do_not_persist(engine, monkeypatch):
     from fastapi.testclient import TestClient
     import api.main as api
+    from api import internal_sourcing
+    # Plan Q1: /parse/* needs a tenant (local demo) with LLM consent; the demo seed records it.
+    with Session(engine) as session:
+        tenant_id = seed_demo(session)["tenant_id"]
+        session.commit()
+    monkeypatch.setenv("CARGOAI_LOCAL_DEMO", "1")
+    monkeypatch.setenv("CARGOAI_DEMO_TENANT_ID", tenant_id)
     monkeypatch.setattr(api, "get_engine", lambda: engine)
+    monkeypatch.setattr(internal_sourcing, "get_engine", lambda: engine)
     monkeypatch.setattr(api, "parse_spot_rfq", lambda text: {"origin": "Shanghai"})
     monkeypatch.setattr(api, "parse_freight_tender", lambda text: {"equipment_type": "40HC"})
-    client = TestClient(api.app)
+    client = TestClient(api.app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
     assert client.post("/parse/spot", json={"text": "example"}).json() == {"type": "spot_rfq", "result": {"origin": "Shanghai"}}
     assert client.post("/parse/tender", json={"text": "example"}).json() == {"type": "freight_tender", "result": {"equipment_type": "40HC"}}
     with Session(engine) as session:

@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException, Depends
 from uuid import UUID
 from api.access import local_demo_tenant
+from api.llm_access import charge_parse, require_parse_llm
 from api.request_logging import RequestLoggingMiddleware
 from api.quote_view import customer_quote
 from api.lookups import router as lookups_router
@@ -56,6 +57,9 @@ app.add_exception_handler(AuthStatusError, auth_status_handler)
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 NO_STORE_PREFIXES = ("/internal/", "/auth/")
+# Pilot Origin check, body bound and cookie-less refusal: operator routes, login and the LLM parse routes.
+PILOT_PROTECTED_PREFIXES = (*NO_STORE_PREFIXES, "/parse/")
+COOKIE_REQUIRED_PREFIXES = ("/internal/", "/parse/")
 
 
 def pilot_max_body_bytes() -> int:
@@ -70,7 +74,7 @@ def _pilot_reject(status: int, code: str):
 @app.middleware("http")
 async def pilot_origin_check(request, call_next):
     # Pilot mode only: cookie-authenticated state changes (and login itself) need the exact frontend Origin.
-    if request.method in UNSAFE_METHODS and request.url.path.startswith(NO_STORE_PREFIXES) and pilot_mode():
+    if request.method in UNSAFE_METHODS and request.url.path.startswith(PILOT_PROTECTED_PREFIXES) and pilot_mode():
         if request.headers.get("origin") != frontend_origin:
             return _pilot_reject(403, "ORIGIN_REJECTED")
         # FastAPI reads a body before any dependency runs, so the login check below would come only after an
@@ -81,7 +85,7 @@ async def pilot_origin_check(request, call_next):
             return _pilot_reject(411, "LENGTH_REQUIRED")
         if length is not None and (not length.isdigit() or int(length) > pilot_max_body_bytes()):
             return _pilot_reject(413, "BODY_TOO_LARGE")
-        if request.url.path.startswith("/internal/") and not request.cookies.get(COOKIE_NAME):
+        if request.url.path.startswith(COOKIE_REQUIRED_PREFIXES) and not request.cookies.get(COOKIE_NAME):
             return _pilot_reject(401, "LOGIN_REQUIRED")
     return await call_next(request)
 
@@ -161,8 +165,9 @@ def quote_spot(request: SpotQuoteRequest, tenant_id: UUID = Depends(local_demo_t
 
 
 @app.post("/parse/spot")
-def parse_spot(request: ParseRequest):
+def parse_spot(request: ParseRequest, tenant_id: UUID = Depends(require_parse_llm)):
     text = validate_text(request.text)
+    charge_parse(tenant_id, "SPOT_PARSE")  # after validation: a rejected text costs nothing
     try:
         result = parse_spot_rfq(text)
     except Exception:
@@ -171,8 +176,9 @@ def parse_spot(request: ParseRequest):
 
 
 @app.post("/parse/tender")
-def parse_tender(request: ParseRequest):
+def parse_tender(request: ParseRequest, tenant_id: UUID = Depends(require_parse_llm)):
     text = validate_text(request.text)
+    charge_parse(tenant_id, "TENDER_PARSE")
     try:
         result = parse_freight_tender(text)
     except Exception:
