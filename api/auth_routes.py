@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from api import internal_sourcing as internal
+from api.access import AuthStatusError
 from auth import config, service
 from auth.passwords import MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH
 
@@ -18,15 +19,6 @@ router = APIRouter(prefix="/auth", tags=["Pilot login"])
 MAX_LOGIN_BODY_BYTES = 4096
 INVALID_LOGIN = "Invalid email or password"
 THROTTLED = "Too many attempts. Try again later."
-
-
-class AuthStatusError(Exception):
-    """Rendered as `{"status": ...}` (not FastAPI's `{"detail": ...}`) by the handler in `api.main`."""
-
-    def __init__(self, status_code: int, status: str):
-        super().__init__(status)
-        self.status_code = status_code
-        self.status = status
 
 
 async def auth_status_handler(_request, error: AuthStatusError):

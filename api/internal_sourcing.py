@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.access import internal_operator_access
+from auth.config import password_login_enabled
 from database.models import Tenant
 from database.session import get_engine, session_scope, tenant_session_factory
 from sourcing import config, operator_views, replies, service
@@ -51,7 +52,8 @@ def execute(function, tenant_id, *args, **kwargs):
     try:
         with session_scope(get_engine(), tenant_id) as session:
             tenant = session.get(Tenant, tenant_id)
-            if tenant is None or not tenant.is_active or tenant.slug != "demo-forwarder":
+            # Session-authenticated pilot tenants lift the demo-only lock (decision 6.C.4); the demo keeps it.
+            if tenant is None or not tenant.is_active or not (password_login_enabled() or tenant.slug == "demo-forwarder"):
                 raise HTTPException(403, "Configured tenant must be the active synthetic demo-forwarder")
             return function(session, tenant_id, *args, **kwargs)
     except HTTPException:

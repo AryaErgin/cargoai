@@ -1,8 +1,18 @@
-"""Fail-closed local demo access. This is deliberately not company authentication."""
+"""Fail-closed operator access: the local demo (loopback + env tenant) or, with CARGOAI_PASSWORD_LOGIN=1,
+the pilot session cookie. Only one path is ever live; pilot mode never falls back to the env tenant."""
 import os
 from uuid import UUID
 
 from fastapi import HTTPException, Request
+
+
+class AuthStatusError(Exception):
+    """Rendered as `{"status": ...}` (not FastAPI's `{"detail": ...}`) by the handler in `api.main`."""
+
+    def __init__(self, status_code: int, status: str):
+        super().__init__(status)
+        self.status_code = status_code
+        self.status = status
 
 
 def _require_loopback(request: Request, *, purpose: str):
@@ -36,7 +46,29 @@ def internal_access():
     raise HTTPException(403, "Rate administration requires authenticated internal company access")
 
 
+def _session_tenant(request: Request) -> UUID:
+    from api import internal_sourcing
+    from auth import config, service
+    if config.demo_flags_set():  # startup forbids this combination; fail closed if it happens anyway
+        raise HTTPException(403, "Carrier sourcing review requires internal operator access")
+    try:
+        info = service.resolve_session(internal_sourcing.get_engine(), request.cookies.get(config.COOKIE_NAME))
+    except service.SessionRejected:
+        raise AuthStatusError(401, "LOGIN_REQUIRED") from None
+    except Exception:
+        raise HTTPException(503, "Login service unavailable") from None
+    if not info.tenant_active:
+        raise HTTPException(403, "Company access is disabled")
+    request.state.cargoai_user_id = info.user_id
+    return info.tenant_id
+
+
 def internal_operator_access(request: Request = None) -> UUID:
+    from auth.config import password_login_enabled
+    if password_login_enabled():
+        if request is None:
+            raise HTTPException(403, "Carrier sourcing review requires internal operator access")
+        return _session_tenant(request)
     if os.environ.get("CARGOAI_LOCAL_INTERNAL_OPERATOR") != "1" or request is None:
         raise HTTPException(403, "Carrier sourcing review requires internal operator access")
     _require_loopback(request, purpose="Carrier sourcing review")
