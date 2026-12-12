@@ -10,7 +10,7 @@ import hashlib
 import secrets
 from uuid import UUID
 
-from auth import config
+from auth import audit, config
 from auth.ip_limit import FailureWindow, ip_failures
 from auth.passwords import MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH, PasswordHasher, default_hasher, normalize_email
 from database.repositories import auth_repository as repo
@@ -34,6 +34,11 @@ class SessionRejected(Exception):
         super().__init__("Login required")
         self.reason = reason  # EXPIRED_IDLE | EXPIRED_ABSOLUTE | REVOKED | UNKNOWN
         self.session_id, self.user_id, self.tenant_id = session_id, user_id, tenant_id
+
+
+def _reject(reason, session_id=None, user_id=None, tenant_id=None):
+    audit.emit("session_rejected", user_id=user_id, tenant_id=tenant_id, reason=reason, session_id=session_id)
+    return SessionRejected(reason, session_id, user_id, tenant_id)
 
 
 class LoginThrottled(Exception):
@@ -73,10 +78,11 @@ def _purge(engine, now):
         repo.purge_sessions(session, before=now - config.SESSION_PURGE_AFTER)
 
 
-def _fail(engine, key, client_ip, ip_window, now, reason):
+def _fail(engine, key, client_ip, ip_window, now, reason, user_id=None, tenant_id=None):
     with session_scope(engine) as session:
         repo.record_failure(session, EMAIL_KEY, key, now=now)
     ip_window.record_failure(client_ip, now)
+    audit.emit("login_failed", user_id=user_id, tenant_id=tenant_id, reason=reason)
     raise InvalidCredentials(reason)
 
 
@@ -94,19 +100,21 @@ def login(engine, email: str, password: str, *, client_ip: str, old_token: str |
     client_ip = client_ip or "unknown"
     _purge(engine, now)
     if ip_window.is_blocked(client_ip, now):
+        audit.emit("login_throttled", reason="IP")
         raise LoginThrottled("IP")
     with session_scope(engine) as session:
         if repo.count_failures(session, EMAIL_KEY, key, since=now - config.ATTEMPT_WINDOW) >= config.EMAIL_FAILURE_LIMIT:
+            audit.emit("login_throttled", reason=EMAIL_KEY)
             raise LoginThrottled(EMAIL_KEY)
         user = repo.find_user_by_email(session, normalized)
         found = (user.id, user.tenant_id, user.password_hash, user.is_active) if user is not None else None
     # Unknown emails verify against a dummy hash with the same parameters (no timing oracle).
     verified = hasher.verify(found[2] if found else hasher.dummy_hash(), password)
     if found is None or not verified:
-        _fail(engine, key, client_ip, ip_window, now, "BAD_CREDENTIALS")
+        _fail(engine, key, client_ip, ip_window, now, "BAD_CREDENTIALS", *(found[:2] if found else ()))
     user_id, tenant_id, _hash, user_active = found
     if not user_active:
-        _fail(engine, key, client_ip, ip_window, now, "USER_INACTIVE")
+        _fail(engine, key, client_ip, ip_window, now, "USER_INACTIVE", user_id, tenant_id)
     raw_token = secrets.token_urlsafe(32)
     expires_at = now + config.ABSOLUTE_LIFETIME
     with session_scope(engine, tenant_id) as session:
@@ -122,9 +130,10 @@ def login(engine, email: str, password: str, *, client_ip: str, old_token: str |
                                  email=user.email, role=user.role, tenant_name=tenant.name, expires_at=expires_at,
                                  idle_expires_at=min(expires_at, now + config.IDLE_LIFETIME))
     if not tenant_active:
-        _fail(engine, key, client_ip, ip_window, now, "TENANT_INACTIVE")
+        _fail(engine, key, client_ip, ip_window, now, "TENANT_INACTIVE", user_id, tenant_id)
     with session_scope(engine) as session:
         repo.clear_failures(session, EMAIL_KEY, key)
+    audit.emit("login_succeeded", user_id=user_id, tenant_id=tenant_id, session_id=result.session_id)
     return result
 
 
@@ -163,26 +172,28 @@ def resolve_session(engine, token: str | None, *, now=None, touch: bool = True) 
     """Validate a cookie token. `touch` slides the idle window (at most one write per 60 s); the absolute
     lifetime never moves. Inactive tenants are reported (`tenant_active`) for the caller to refuse."""
     now = _now(now)
+    if token is None or token == "":
+        raise SessionRejected("UNKNOWN")  # no cookie at all: not an audit event
     if not _plausible(token):
-        raise SessionRejected("UNKNOWN")
+        raise _reject("UNKNOWN")
     with session_scope(engine) as session:
         row = repo.find_session_by_token_hash(session, token_hash(token))
         if row is None:
-            raise SessionRejected("UNKNOWN")
+            raise _reject("UNKNOWN")
         ids = (row.id, row.user_id, row.tenant_id)
         state = (row.revoked_at, row.expires_at, row.last_seen_at)
     session_id, user_id, tenant_id = ids
     revoked_at, expires_at, last_seen_at = state
     if revoked_at is not None:
-        raise SessionRejected("REVOKED", *ids)
+        raise _reject("REVOKED", *ids)
     if now >= expires_at:
-        raise SessionRejected("EXPIRED_ABSOLUTE", *ids)
+        raise _reject("EXPIRED_ABSOLUTE", *ids)
     if now >= last_seen_at + config.IDLE_LIFETIME:
-        raise SessionRejected("EXPIRED_IDLE", *ids)
+        raise _reject("EXPIRED_IDLE", *ids)
     with session_scope(engine, tenant_id) as session:
         user = repo.get_user(session, tenant_id, user_id)
         if user is None or not user.is_active:
-            raise SessionRejected("REVOKED", *ids)
+            raise _reject("REVOKED", *ids)
         tenant = get_tenant(session, tenant_id)
         if touch and now - last_seen_at >= config.LAST_SEEN_RESOLUTION:
             repo.get_session(session, tenant_id, session_id).last_seen_at = last_seen_at = now
@@ -202,7 +213,9 @@ def logout(engine, token: str | None, *, now=None):
         if row is None or row.revoked_at is not None:
             return None
         row.revoked_at, row.revoke_reason = now, "LOGOUT"
-        return row.id, row.user_id, row.tenant_id
+        revoked = row.id, row.user_id, row.tenant_id
+    audit.emit("logout", session_id=revoked[0], user_id=revoked[1], tenant_id=revoked[2])
+    return revoked
 
 
 def revoke_user_sessions(engine, tenant_id: UUID, user_id: UUID, *, reason: str, now=None) -> int:

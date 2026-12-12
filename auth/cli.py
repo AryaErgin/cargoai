@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 import getpass
 import sys
 
+from auth import audit
 from auth.passwords import PasswordPolicyError, check_policy, default_hasher, validate_email
 from auth.service import EMAIL_KEY, email_key
 from database import pilot_rls
@@ -96,32 +97,39 @@ def run(args, *, engine, hasher, prompt, now, out):
                 raise CLIError("A user with this email already exists; nothing changed")
         password_hash = hasher.hash(_read_password(email, prompt))
         with session_scope(engine, tenant_id) as session:
-            repo.create_user(session, tenant_id, email=email, password_hash=password_hash, now=now)
+            user = repo.create_user(session, tenant_id, email=email, password_hash=password_hash, now=now)
+        audit.emit("user_created", user_id=user.id, tenant_id=tenant_id)
         print("User created.", file=out)
         return
     if args.command == "unlock":
         with session_scope(engine) as session:
             removed = repo.clear_failures(session, EMAIL_KEY, email_key(email))
+            user = repo.find_user_by_email(session, email)
+            ids = (user.id, user.tenant_id) if user is not None else (None, None)
+        audit.emit("user_unlocked", user_id=ids[0], tenant_id=ids[1])
         print(f"Cleared {removed} failed attempt(s).", file=out)
         return
     tenant_id, user_id = _user(engine, email)
     if args.command == "reset-password":
         password_hash = hasher.hash(_read_password(email, prompt))
+    reason = {"disable-user": "USER_DISABLED", "reset-password": "PASSWORD_RESET",
+              "revoke-sessions": "ADMIN_REVOKE"}.get(args.command)
     with session_scope(engine, tenant_id) as session:
         user = repo.get_user(session, tenant_id, user_id)
         if args.command == "enable-user":
             user.is_active = True
-            print("User enabled.", file=out)
-            return
-        if args.command == "disable-user":
+        elif args.command == "disable-user":
             user.is_active = False
-            reason = "USER_DISABLED"
         elif args.command == "reset-password":
             user.password_hash, user.password_changed_at = password_hash, now
-            reason = "PASSWORD_RESET"
-        else:
-            reason = "ADMIN_REVOKE"
-        revoked = repo.revoke_user_sessions(session, tenant_id, user_id, reason=reason, now=now)
+        revoked = repo.revoke_user_sessions(session, tenant_id, user_id, reason=reason, now=now) if reason else 0
+    # Logged after the commit, so a failed transaction never produces an audit line.
+    event = {"enable-user": "user_enabled", "disable-user": "user_disabled", "reset-password": "password_reset",
+             "revoke-sessions": "sessions_revoked"}[args.command]
+    audit.emit(event, user_id=user_id, tenant_id=tenant_id)  # disable/reset imply revoking all sessions
+    if args.command == "enable-user":
+        print("User enabled.", file=out)
+        return
     print({"disable-user": "User disabled", "reset-password": "Password reset",
            "revoke-sessions": "Sessions revoked"}[args.command] + f"; {revoked} session(s) revoked.", file=out)
 
