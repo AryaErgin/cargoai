@@ -1,0 +1,81 @@
+"""Pilot login storage. Tenant-owned rows go through `require_tenant`.
+
+Two lookups are deliberately not tenant-scoped, because they run before any tenant is known: the login email
+lookup (`find_user_by_email`, emails are globally unique) and the session cookie lookup
+(`find_session_by_token_hash`). Both return the row's own tenant, which the caller then uses for every
+further query. Attempt rows have no tenant (the email may be unknown).
+"""
+from sqlalchemy import delete, func, or_, select, update
+
+from database.models import AuthLoginAttempt, AuthSession, AuthUser
+from database.repositories._scoped import create_owned, get_owned, require_tenant
+
+
+# --- users -----------------------------------------------------------------------------------------------
+
+def find_user_by_email(session, email):
+    """Pre-tenant login lookup by the normalized email."""
+    return session.scalar(select(AuthUser).where(AuthUser.email == email))
+
+
+def create_user(session, tenant_id, *, email, password_hash, now):
+    return create_owned(session, AuthUser, tenant_id,
+                        {"email": email, "password_hash": password_hash, "password_changed_at": now})
+
+
+def get_user(session, tenant_id, user_id):
+    return get_owned(session, AuthUser, tenant_id, user_id)
+
+
+def list_users(session, tenant_id):
+    return list(session.scalars(select(AuthUser).where(AuthUser.tenant_id == require_tenant(tenant_id))
+                                .order_by(AuthUser.email)))
+
+
+# --- sessions --------------------------------------------------------------------------------------------
+
+def find_session_by_token_hash(session, token_hash):
+    """Pre-tenant cookie lookup; the row carries its tenant."""
+    return session.scalar(select(AuthSession).where(AuthSession.token_hash == token_hash))
+
+
+def create_session(session, tenant_id, *, user_id, token_hash, now, expires_at):
+    return create_owned(session, AuthSession, tenant_id, {"user_id": user_id, "token_hash": token_hash,
+                                                          "created_at": now, "last_seen_at": now,
+                                                          "expires_at": expires_at})
+
+
+def revoke_user_sessions(session, tenant_id, user_id, *, reason, now):
+    result = session.execute(update(AuthSession)
+                             .where(AuthSession.tenant_id == require_tenant(tenant_id), AuthSession.user_id == user_id,
+                                    AuthSession.revoked_at.is_(None))
+                             .values(revoked_at=now, revoke_reason=reason))
+    return result.rowcount
+
+
+def purge_sessions(session, *, before):
+    """Housekeeping across tenants (no business data): rows expired, idle or revoked before `before`."""
+    session.execute(delete(AuthSession).where(or_(AuthSession.expires_at < before, AuthSession.last_seen_at < before,
+                                                  AuthSession.revoked_at < before)))
+
+
+# --- failed attempts -------------------------------------------------------------------------------------
+
+def count_failures(session, key_kind, key_hash, *, since):
+    return session.scalar(select(func.count()).select_from(AuthLoginAttempt).where(
+        AuthLoginAttempt.key_kind == key_kind, AuthLoginAttempt.key_hash == key_hash,
+        AuthLoginAttempt.attempted_at > since))
+
+
+def record_failure(session, key_kind, key_hash, *, now):
+    session.add(AuthLoginAttempt(key_kind=key_kind, key_hash=key_hash, attempted_at=now))
+    session.flush()
+
+
+def clear_failures(session, key_kind, key_hash):
+    return session.execute(delete(AuthLoginAttempt).where(AuthLoginAttempt.key_kind == key_kind,
+                                                          AuthLoginAttempt.key_hash == key_hash)).rowcount
+
+
+def purge_failures(session, *, before):
+    session.execute(delete(AuthLoginAttempt).where(AuthLoginAttempt.attempted_at < before))
