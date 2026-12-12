@@ -39,6 +39,10 @@ def find_session_by_token_hash(session, token_hash):
     return session.scalar(select(AuthSession).where(AuthSession.token_hash == token_hash))
 
 
+def get_session(session, tenant_id, session_id):
+    return get_owned(session, AuthSession, tenant_id, session_id)
+
+
 def create_session(session, tenant_id, *, user_id, token_hash, now, expires_at):
     return create_owned(session, AuthSession, tenant_id, {"user_id": user_id, "token_hash": token_hash,
                                                           "created_at": now, "last_seen_at": now,

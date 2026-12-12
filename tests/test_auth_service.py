@@ -221,3 +221,118 @@ def test_limits_are_the_planned_constants():
     assert (config.EMAIL_FAILURE_LIMIT, config.IP_FAILURE_LIMIT) == (5, 30)
     assert config.ATTEMPT_WINDOW == timedelta(minutes=15)
     assert (config.IDLE_LIFETIME, config.ABSOLUTE_LIFETIME) == (timedelta(hours=2), timedelta(hours=12))
+
+
+# --- T5: sessions ----------------------------------------------------------------------------------------
+
+def _last_seen(engine):
+    with session_scope(engine) as session:
+        return session.scalar(select(AuthSession.last_seen_at))
+
+
+def test_session_valid_within_idle_window_and_slides(engine, hasher, ips, world):
+    token = login(engine, hasher, ips).token
+    info = service.resolve_session(engine, token, now=NOW + timedelta(hours=1, minutes=59))
+    assert (info.tenant_id, info.user_id, info.email, info.tenant_name) == (
+        world["a"], world["users"]["a"], "ops@a.example", "Forwarder A")
+    assert info.tenant_active and info.expires_at == NOW + timedelta(hours=12)
+    assert info.idle_expires_at == NOW + timedelta(hours=3, minutes=59)
+    assert service.resolve_session(engine, token, now=NOW + timedelta(hours=3, minutes=58))
+
+
+def test_session_rejected_after_idle(engine, hasher, ips, world):
+    token = login(engine, hasher, ips).token
+    with pytest.raises(service.SessionRejected) as error:
+        service.resolve_session(engine, token, now=NOW + timedelta(hours=2))
+    assert error.value.reason == "EXPIRED_IDLE" and error.value.tenant_id == world["a"]
+
+
+def test_session_rejected_after_absolute_lifetime_despite_activity(engine, hasher, ips, world):
+    token = login(engine, hasher, ips).token
+    for hour in range(1, 12):
+        service.resolve_session(engine, token, now=NOW + timedelta(hours=hour))
+    info = service.resolve_session(engine, token, now=NOW + timedelta(hours=11, minutes=30))
+    assert info.idle_expires_at == NOW + timedelta(hours=12)  # capped by the absolute lifetime
+    with pytest.raises(service.SessionRejected) as error:
+        service.resolve_session(engine, token, now=NOW + timedelta(hours=12))
+    assert error.value.reason == "EXPIRED_ABSOLUTE"
+
+
+def test_last_seen_not_rewritten_within_60_seconds(engine, hasher, ips, world):
+    token = login(engine, hasher, ips).token
+    service.resolve_session(engine, token, now=NOW + timedelta(seconds=59))
+    assert _last_seen(engine) == NOW
+    service.resolve_session(engine, token, now=NOW + timedelta(seconds=60))
+    assert _last_seen(engine) == NOW + timedelta(seconds=60)
+    service.resolve_session(engine, token, now=NOW + timedelta(seconds=300), touch=False)
+    assert _last_seen(engine) == NOW + timedelta(seconds=60)
+
+
+def test_logout_revokes_and_is_idempotent(engine, hasher, ips, world):
+    result = login(engine, hasher, ips)
+    assert service.logout(engine, result.token, now=NOW) == (result.session_id, world["users"]["a"], world["a"])
+    assert service.logout(engine, result.token, now=NOW) is None
+    assert service.logout(engine, None) is None
+    with pytest.raises(service.SessionRejected) as error:
+        service.resolve_session(engine, result.token, now=NOW)
+    assert error.value.reason == "REVOKED"
+    with session_scope(engine) as session:
+        assert session.scalar(select(AuthSession.revoke_reason)) == "LOGOUT"
+
+
+def test_login_with_old_cookie_revokes_it(engine, hasher, ips, world):
+    old = login(engine, hasher, ips).token
+    new = login(engine, hasher, ips, old_token=old, now=NOW + timedelta(minutes=5)).token
+    assert new != old
+    with session_scope(engine) as session:
+        reasons = {row.token_hash: row.revoke_reason for row in session.scalars(select(AuthSession))}
+    assert reasons == {service.token_hash(old): "LOGIN_ROTATION", service.token_hash(new): None}
+    with pytest.raises(service.SessionRejected):
+        service.resolve_session(engine, old, now=NOW + timedelta(minutes=6))
+
+
+def test_failed_login_does_not_revoke_presented_cookie(engine, hasher, ips, world):
+    token = login(engine, hasher, ips).token
+    with pytest.raises(service.InvalidCredentials):
+        login(engine, hasher, ips, password="wrong password!!", old_token=token)
+    assert service.resolve_session(engine, token, now=NOW)
+
+
+@pytest.mark.parametrize("token", [None, "", "x" * 129, "unknown-token-value"])
+def test_unknown_tokens_rejected(engine, world, token):
+    with pytest.raises(service.SessionRejected) as error:
+        service.resolve_session(engine, token, now=NOW)
+    assert error.value.reason == "UNKNOWN" and error.value.session_id is None
+
+
+def test_disabled_user_session_rejected(engine, hasher, ips, world):
+    token = login(engine, hasher, ips).token
+    _set(engine, AuthUser, world["users"]["a"], is_active=False)
+    with pytest.raises(service.SessionRejected) as error:
+        service.resolve_session(engine, token, now=NOW)
+    assert error.value.reason == "REVOKED"
+
+
+def test_inactive_tenant_is_reported(engine, hasher, ips, world):
+    token = login(engine, hasher, ips).token
+    _set(engine, Tenant, world["a"], is_active=False)
+    assert service.resolve_session(engine, token, now=NOW).tenant_active is False
+
+
+def test_revoke_user_sessions_is_tenant_scoped(engine, hasher, ips, world):
+    a1 = login(engine, hasher, ips).token
+    a2 = login(engine, hasher, ips).token
+    b = login(engine, hasher, ips, "ops@b.example").token
+    assert service.revoke_user_sessions(engine, world["b"], world["users"]["a"], reason="ADMIN_REVOKE", now=NOW) == 0
+    assert service.revoke_user_sessions(engine, world["a"], world["users"]["a"], reason="ADMIN_REVOKE", now=NOW) == 2
+    for token in (a1, a2):
+        with pytest.raises(service.SessionRejected):
+            service.resolve_session(engine, token, now=NOW)
+    assert service.resolve_session(engine, b, now=NOW).tenant_id == world["b"]
+
+
+def test_old_sessions_purged_at_login(engine, hasher, ips, world):
+    login(engine, hasher, ips, now=NOW - timedelta(days=8))
+    login(engine, hasher, ips, now=NOW - timedelta(days=1))
+    login(engine, hasher, ips)
+    assert count(engine, AuthSession) == 2

@@ -28,6 +28,14 @@ class InvalidCredentials(Exception):
         self.reason = reason  # server-side audit only, never returned to the client
 
 
+class SessionRejected(Exception):
+    def __init__(self, reason: str, session_id: UUID | None = None, user_id: UUID | None = None,
+                 tenant_id: UUID | None = None):
+        super().__init__("Login required")
+        self.reason = reason  # EXPIRED_IDLE | EXPIRED_ABSOLUTE | REVOKED | UNKNOWN
+        self.session_id, self.user_id, self.tenant_id = session_id, user_id, tenant_id
+
+
 class LoginThrottled(Exception):
     def __init__(self, key_kind: str):
         super().__init__("Too many attempts. Try again later.")
@@ -72,7 +80,7 @@ def _fail(engine, key, client_ip, ip_window, now, reason):
     raise InvalidCredentials(reason)
 
 
-def login(engine, email: str, password: str, *, client_ip: str, now=None,
+def login(engine, email: str, password: str, *, client_ip: str, old_token: str | None = None, now=None,
           hasher: PasswordHasher | None = None, ip_window: FailureWindow | None = None) -> LoginResult:
     """Check limits first (429 without hashing), then always run exactly one argon2 verify."""
     now = _now(now)
@@ -107,6 +115,7 @@ def login(engine, email: str, password: str, *, client_ip: str, now=None,
         if tenant_active:
             user = repo.get_user(session, tenant_id, user_id)
             user.last_login_at = now
+            _revoke_presented(session, old_token, now)
             row = repo.create_session(session, tenant_id, user_id=user_id, token_hash=token_hash(raw_token),
                                       now=now, expires_at=expires_at)
             result = LoginResult(token=raw_token, session_id=row.id, user_id=user_id, tenant_id=tenant_id,
@@ -117,3 +126,85 @@ def login(engine, email: str, password: str, *, client_ip: str, now=None,
     with session_scope(engine) as session:
         repo.clear_failures(session, EMAIL_KEY, key)
     return result
+
+
+# --- sessions --------------------------------------------------------------------------------------------
+
+MAX_TOKEN_LENGTH = 128
+
+
+@dataclass(frozen=True)
+class SessionInfo:
+    session_id: UUID
+    user_id: UUID
+    tenant_id: UUID
+    email: str
+    role: str
+    tenant_name: str
+    tenant_active: bool
+    expires_at: datetime
+    idle_expires_at: datetime
+
+
+def _plausible(token) -> bool:
+    return isinstance(token, str) and 0 < len(token) <= MAX_TOKEN_LENGTH
+
+
+def _revoke_presented(session, old_token, now):
+    """Login rotation: the session cookie sent with a successful login is revoked."""
+    if not _plausible(old_token):
+        return
+    old = repo.find_session_by_token_hash(session, token_hash(old_token))
+    if old is not None and old.revoked_at is None:
+        old.revoked_at, old.revoke_reason = now, "LOGIN_ROTATION"
+
+
+def resolve_session(engine, token: str | None, *, now=None, touch: bool = True) -> SessionInfo:
+    """Validate a cookie token. `touch` slides the idle window (at most one write per 60 s); the absolute
+    lifetime never moves. Inactive tenants are reported (`tenant_active`) for the caller to refuse."""
+    now = _now(now)
+    if not _plausible(token):
+        raise SessionRejected("UNKNOWN")
+    with session_scope(engine) as session:
+        row = repo.find_session_by_token_hash(session, token_hash(token))
+        if row is None:
+            raise SessionRejected("UNKNOWN")
+        ids = (row.id, row.user_id, row.tenant_id)
+        state = (row.revoked_at, row.expires_at, row.last_seen_at)
+    session_id, user_id, tenant_id = ids
+    revoked_at, expires_at, last_seen_at = state
+    if revoked_at is not None:
+        raise SessionRejected("REVOKED", *ids)
+    if now >= expires_at:
+        raise SessionRejected("EXPIRED_ABSOLUTE", *ids)
+    if now >= last_seen_at + config.IDLE_LIFETIME:
+        raise SessionRejected("EXPIRED_IDLE", *ids)
+    with session_scope(engine, tenant_id) as session:
+        user = repo.get_user(session, tenant_id, user_id)
+        if user is None or not user.is_active:
+            raise SessionRejected("REVOKED", *ids)
+        tenant = get_tenant(session, tenant_id)
+        if touch and now - last_seen_at >= config.LAST_SEEN_RESOLUTION:
+            repo.get_session(session, tenant_id, session_id).last_seen_at = last_seen_at = now
+        return SessionInfo(session_id=session_id, user_id=user_id, tenant_id=tenant_id, email=user.email,
+                           role=user.role, tenant_name=tenant.name if tenant else "",
+                           tenant_active=bool(tenant and tenant.is_active), expires_at=expires_at,
+                           idle_expires_at=min(expires_at, last_seen_at + config.IDLE_LIFETIME))
+
+
+def logout(engine, token: str | None, *, now=None):
+    """Idempotent. Returns (session_id, user_id, tenant_id) of a newly revoked session, else None."""
+    now = _now(now)
+    if not _plausible(token):
+        return None
+    with session_scope(engine) as session:
+        row = repo.find_session_by_token_hash(session, token_hash(token))
+        if row is None or row.revoked_at is not None:
+            return None
+        row.revoked_at, row.revoke_reason = now, "LOGOUT"
+        return row.id, row.user_id, row.tenant_id
+
+
+def revoke_user_sessions(engine, tenant_id: UUID, user_id: UUID, *, reason: str, now=None) -> int:
+    with session_scope(engine, tenant_id) as session:
+        return repo.revoke_user_sessions(session, tenant_id, user_id, reason=reason, now=_now(now))
