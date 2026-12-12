@@ -86,6 +86,7 @@ def serve(*, check=False):
         if not comparison.get("rows") or b"Demo verisi" not in html:
             raise RuntimeError("The synthetic comparison or demo label is missing from the running application")
         print(f"Demo verisi | {scene['prepared_offers']} offers | {scene['sell_total']} {scene['currency']}\n"
+              f"Door-to-door: {scene['door_to_door']['lane']} ({scene['door_to_door']['shipment_date']})\n"
               f"{OPERATOR}\nInputs: {scene['inputs']}", flush=True)
         if check:
             return

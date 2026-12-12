@@ -1,6 +1,7 @@
 """Build an isolated monthly sales demo with fictional correspondence and approved offers."""
 import argparse
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from email.message import EmailMessage
 from email.policy import SMTP
 from io import BytesIO
@@ -16,11 +17,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from database.models import EquipmentType, Location, Supplier
+from database.repositories.exchange_rate_repository import create_exchange_rate
+from database.repositories.inland_tariff_repository import create_service_fee
 from database.repositories import carrier_reply_repository as replies, sourcing_repository as sourcing
 from database.repositories.supplier_repository import create_lane_capability, create_supplier, create_supplier_contact
 from database.seed import seed_demo
 from database.session import build_engine
-from sourcing import documents, quote_review, service
+from sourcing import documents, inland_tariffs, quote_review, service
 from sourcing.customer_drafts import create_customer_draft, export_customer_eml
 from sourcing.document_extraction import parse_document
 from sourcing.extraction import run_extraction
@@ -31,7 +34,14 @@ from sourcing.replies import ingest_chat, ingest_eml, ingest_pasted
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / ".sales-demo"
 EXTRAS = ("Demo Kıyı Atlası", "Demo Pusula Lojistik", "Demo Kobalt Deniz")
-SCENE_VERSION = 1
+SCENE_VERSION = 2
+# Door-to-door scene: a Gebze exporter sells CFR Shanghai, so pickup, origin and freight are on the forwarder.
+D2D_PICKUP = "Gebze OSB, Kocaeli"
+D2D_CARRIER = "Demo Kıyı Atlası"
+TRUCKERS = (("Demo Körfez Nakliyat", "korfez-nakliyat.xlsx", 42000, 44500),
+            ("Demo Marmara Kara", "marmara-kara.xlsx", 40500, 43000))
+TRY_USD = "0.025"  # synthetic demo FX only, not market data
+CLEARANCE_TRY = 3500
 
 
 def _tariff(start, end):
@@ -58,10 +68,21 @@ def _message(rfq, subject, text, attachment=None):
     return msg.as_bytes()
 
 
-def _text_offer(freight, destination, start, end, transit):
+def _inland_tariff(gebze, dilovasi):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Kocaeli - Mersin"
+    sheet.append(["İL", "İLÇE", "LİMAN", "20'", "40'", "40HC", "DÖVİZ"])
+    sheet.append(["Kocaeli", "Gebze", "Mersin", None, None, gebze, "TRY"])
+    sheet.append(["Kocaeli", "Dilovası", "Mersin", None, None, dilovasi, "TRY"])
+    buf = BytesIO()
+    book.save(buf)
+    return buf.getvalue()
+
+
+def _text_offer(freight, destination, start, end, transit, *, second=("DESTINATION_THC", "DESTINATION", "Destination THC")):
     lines = []
-    for code, part, label, amount in [("OCEAN_FREIGHT", "FREIGHT", "Ocean freight", freight),
-                                      ("DESTINATION_THC", "DESTINATION", "Destination THC", destination)]:
+    for code, part, label, amount in [("OCEAN_FREIGHT", "FREIGHT", "Ocean freight", freight), (*second, destination)]:
         lines.append({"raw_label": label, "charge_code": code, "component": part, "amount_text": str(amount),
             "currency": "USD", "basis": "PER_CONTAINER", "equipment_code": "40HC", "quoted_pol_text": "Mersin",
             "quoted_pod_text": "Shanghai", "all_in": False, "evidence": f"{label} USD {amount} per 40HC."})
@@ -150,9 +171,55 @@ def _populate(directory, engine, today):
     for name, raw in [("deniz-teklifi.eml", mail), ("excel-teklifi.eml", tariff), ("mersin-shanghai.xlsx", xlsx),
                       ("whatsapp.txt", chat.encode("utf-8")), ("musteri-satis-teklifi.eml", eml)]:
         (inputs / name).write_bytes(raw)
+    door = _door_to_door(factory, tenant, base, ports, start, end, now)
+    for name, raw in door.pop("files").items():
+        (inputs / name).write_bytes(raw)
     return {"scene_version": SCENE_VERSION, "tenant_id": str(tenant), "request_id": str(request_id), "carriers": 6,
             "lane": "Mersin → Shanghai", "shipment_date": shipment.isoformat(), "prepared_offers": len(comparison["rows"]),
-            "sell_total": draft["sell_total"], "currency": draft["currency"]}
+            "sell_total": draft["sell_total"], "currency": draft["currency"], "door_to_door": door}
+
+
+def _door_to_door(factory, tenant, base, ports, start, end, now):
+    """Gebze → Mersin → Shanghai: two trucker tariffs, a clearance fee and one approved, selected ocean offer.
+
+    The quote itself is left for the operator: pick the trucker, assemble, create the customer draft."""
+    # The next sailing after the stored Mersin tariff expires, so the request really needs a carrier offer.
+    shipment = end + timedelta(days=7)
+    offer_start, offer_end = end + timedelta(days=1), shipment + timedelta(days=20)
+    body, raw = _text_offer(1150, 165, offer_start, offer_end, 30, second=("ORIGIN_THC", "ORIGIN", "Origin THC"))
+    files = {}
+    with factory.begin() as session:
+        create_exchange_rate(session, tenant, base_currency="TRY", quote_currency="USD", rate=Decimal(TRY_USD),
+                             effective_from=start, effective_to=offer_end,
+                             source="SYNTHETIC DEMO FX ONLY - not market data")
+        create_service_fee(session, tenant, code="EXPORT_CUSTOMS_CLEARANCE", port_location_id=ports["TRMER"],
+                           amount=Decimal(CLEARANCE_TRY), currency="TRY", basis="PER_SHIPMENT", valid_from=start,
+                           is_active=True)
+        for name, filename, gebze, dilovasi in TRUCKERS:
+            content = _inland_tariff(gebze, dilovasi)
+            files[filename] = content
+            version = inland_tariffs.upload_version(session, tenant, content, valid_from=start,
+                                                    family_name=name, direction="PRE_CARRIAGE",
+                                                    default_currency="TRY", vat_included=False,
+                                                    original_filename=filename, channel="CLI")
+            inland_tariffs.activate_version(session, tenant, UUID(version["version_id"]), channel="CLI", now=now)
+        request = service.start_sourcing(session, tenant, dict(base, origin_location_id=ports["TRMER"],
+                                                               effective_date=shipment, incoterm="CFR", customer_role="SELLER",
+                                                               pickup_address=D2D_PICKUP), now=now)
+        request_id = UUID(request["quote_request_id"])
+        rfqs = sourcing.list_carrier_rfqs(session, tenant, quote_request_id=request_id)
+        rfq = next(r for r in rfqs if session.get(Supplier, r.supplier_id).name == D2D_CARRIER)
+        service.approve_rfq(session, tenant, rfq.id, now=now)
+        service.mark_rfq_sent(session, tenant, rfq.id, now=now)
+        mail = _message(rfq, "Mersin–Shanghai CFR navlun ve liman teklifi", body)
+        quote_id = UUID(ingest_eml(session, tenant, mail, filename="kapidan-kapiya-navlun.eml", now=now)["carrier_quote_id"])
+    run_extraction(factory, tenant, quote_id, RecordedOffer(raw), now=now)
+    with factory.begin() as session:
+        _approve(session, tenant, quote_id, 10, now)
+        select_offer(session, tenant, request_id, quote_id, now=now)
+    files["kapidan-kapiya-navlun.eml"] = mail
+    return {"request_id": str(request_id), "lane": "Gebze → Mersin → Shanghai", "pickup_address": D2D_PICKUP,
+            "shipment_date": shipment.isoformat(), "carrier_quote_id": str(quote_id), "files": files}
 
 
 def prepare(*, output=DEFAULT_OUTPUT, today=None):
