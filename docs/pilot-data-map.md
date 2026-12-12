@@ -19,3 +19,14 @@ Record the controller's registered legal name, address and application channel. 
 For an identified erasure request, resolve the data subject and tenant through the controller's verified process. Run `python -m sourcing.cli --tenant-id UUID erase-contact --contact-id UUID` and review the counts, including open offers. Repeat with `--execute` only after authorization. Record the event ID and follow through on exported files, backups and external recipients under the pilot's policy.
 
 The source obligations are described by the [KVKK Authority's notice guidance](https://www.kvkk.gov.tr/Icerik/2033/Aydinlatma-Yukumlulugu-), [deletion and anonymization regulation](https://www.kvkk.gov.tr/Icerik/5441/KISISEL-VERILERIN-SILINMESI-YOK-EDILMESI-VEYA-ANONIM-HALE-GETIRILMESI-HAKKINDA-YONETMELIK) and [international transfers guidance](https://www.kvkk.gov.tr/Icerik/8143/Kisisel-Verilerin-Yurt-Disina-Aktarilmasi-Rehberi).
+
+## Pilot login data (`auth_users`, `auth_sessions`, `auth_login_attempts`)
+
+- `auth_users`: normalized work email, argon2id password hash, role, active flag, timestamps. No name or phone.
+  Kept until the operator account is removed by the controller.
+- `auth_sessions`: SHA-256 of the session token (never the token), user and tenant ids, created / last seen /
+  expiry / revocation times. Rows expired for more than 7 days are deleted at the next login.
+- `auth_login_attempts`: SHA-256 of the normalized email and the failure time only; deleted after 24 hours.
+- Client IP addresses are not stored or logged; the per-IP failure counter lives in process memory only.
+- Audit log lines carry only event names, reasons and UUIDs. Whether hashed attempt data and a persistent audit
+  trail are acceptable is open (plan questions Q5 and Q12).

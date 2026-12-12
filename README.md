@@ -255,6 +255,7 @@ The benchmark scores 16 synthetic replies against hand-written reference outputs
 | Backend setting | Default | Purpose |
 | --- | --- | --- |
 | `CARGOAI_LOCAL_INTERNAL_OPERATOR` | Off | Set to `1` for the local demo operator screen and API. |
+| `CARGOAI_PASSWORD_LOGIN` | Off | Set to `1` for pilot email + password login (see "Pilot login"). Cannot be combined with the demo flags or `CARGOAI_PILOT_RLS=1`. |
 | `CARGOAI_CARRIER_REPLY_MODEL` | `gpt-6-luna` | Model for explicit reply extraction. |
 | `CARGOAI_CARRIER_REPLY_TIMEOUT_SECONDS` | 30 | API timeout, 5–120 seconds. |
 | `CARGOAI_CARRIER_REPLY_MAX_EXTRACTIONS` | 3 | Attempt limit per quote, 1–10. |
@@ -281,3 +282,22 @@ Review corrections with `python -m sourcing.cli extraction-accuracy --since 2026
 The road inquiry link in the internal sourcing workspace opens a Turkey–Europe FTL/LTL form. Enter the lane, dates and cargo details, then preview a Turkish or English draft for a carrier. FTL captures vehicle type and count. LTL captures packages and the measurements supplied by the shipper. The operator copies the preview for manual use.
 
 Install seven UN/LOCODE port and terminal references, import a dated TCMB XML bulletin, or evaluate synthetic bilingual carrier correspondence. [Türkiye reference data and commands](docs/turkiye-reference.md)
+
+
+## Pilot login
+
+Pilot operators sign in with email and password; the server session decides the tenant for every
+`/internal/*` route. Plan and open security questions: `docs/plans/2026-12-12-pilot-password-login.md`.
+
+1. Backend: `CARGOAI_PASSWORD_LOGIN=1`, no `CARGOAI_LOCAL_DEMO` / `CARGOAI_LOCAL_INTERNAL_OPERATOR`, no
+   `CARGOAI_PILOT_RLS=1` (blocked until question Q8 is decided), `CARGOAI_FRONTEND_ORIGIN` set to the exact lowercase
+   https frontend origin (`http://localhost:3000` is allowed for local testing). Run `alembic upgrade head` (0014).
+2. Frontend: build with `NEXT_PUBLIC_PASSWORD_LOGIN=1` so the header shows the signed-in user and "Log out".
+   The frontend and the API must use the **same hostname** (the cookie is `SameSite=Strict`).
+3. Users (passwords are typed twice via a hidden prompt, never passed as flags):
+   `python -m auth.cli create-user --tenant-slug <slug> --email <email>`; also `list-users --tenant-slug`,
+   `disable-user`, `enable-user`, `reset-password`, `revoke-sessions`, `unlock` (clears a 15-minute lockout).
+
+Rules: argon2id hashes, 12–128 character passwords not on the bundled common list, sessions idle 2 h / absolute 12 h,
+5 failures per email and 30 per client IP (memory only, per worker) in 15 minutes lead to a generic 429. Only the
+SHA-256 of the session token and of the email key are stored; IP addresses are never stored or logged.
