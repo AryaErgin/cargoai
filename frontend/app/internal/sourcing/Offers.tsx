@@ -21,7 +21,7 @@ export function CustomerDraftPanel({requestId, offer}: {requestId:string;offer:O
       onChange={e => {setFreeTime(e.target.checked);setDraft(null);setCopied(false);}}/>Include confirmed free time: {offer.free_time_text}</label>}
     <button disabled={partial && !ack} onClick={() => void action.run(() => operator.customerDraft(requestId,language,partial && ack,freeTime),
       result => {setDraft(result);setCopied(false);})}>Create customer draft</button>
-    {draft && <><p>Sell total: {draft.sell_total} {draft.currency}</p><label>Customer email subject<input readOnly value={draft.subject}/></label>
+    {draft && <>{draft.existing && <p role="status">This draft already exists with the same content; no new record was saved.</p>}<p>Sell total: {draft.sell_total} {draft.currency}</p><label>Customer email subject<input readOnly value={draft.subject}/></label>
       <label>Customer email body<textarea readOnly rows={12} value={draft.body}/></label>
       <div className="op-actions"><button onClick={() => void action.run(() => navigator.clipboard.writeText("Subject: "+draft.subject+"\n\n"+draft.body),()=>setCopied(true))}>
         Copy customer draft</button>

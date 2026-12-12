@@ -43,33 +43,43 @@ export function toMapping(fields: Fields): {mapping?: HaulageMapping; error?: st
     equipment_columns: equipment}};
 }
 
-function SheetForm({version, sheet, mapping, saved}: {version: string; sheet: string; mapping: HaulageMapping | null;
-                                                      saved: () => void}) {
+function SheetForm({version, sheet, mapping, proposal, saved}: {version: string; sheet: string;
+    mapping: HaulageMapping | null; proposal: boolean; saved: () => void}) {
   const [fields, setFields] = useState(() => initial(mapping));
   const [problem, setProblem] = useState<string | null>(null);
+  const [reviewed, setReviewed] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const action = useAction();
   const set = (name: string) => (event: {target: {value: string}}) => {
     setFields(current => ({...current, [name]: event.target.value}));
     setProblem(null);
+    setDone(null);
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const {mapping: checked, error} = toMapping(fields);
     if (!checked) { setProblem(error ?? null); return; }
-    void action.run(() => inland.confirmMapping(version, {[sheet]: checked}), saved);
+    void action.run(() => inland.confirmMapping(version, {[sheet]: checked}), result => {
+      setDone(`Column mapping saved; ${result.rows_count} rows read.`);
+      saved();
+    });
   };
   return <form aria-label={`Column mapping for ${sheet}`} onSubmit={submit}><fieldset disabled={action.busy}>
     <label>Header row<input type="number" min={1} max={10} value={fields.header_row} onChange={set("header_row")}/></label>
     {ROLES.map(([role, label]) => <label key={role}>{label}<input value={fields[role]} maxLength={2}
       onChange={set(role)}/></label>)}
-    <label>Weight unit<select value={fields.weight_unit} onChange={set("weight_unit")}>
+    <label>Weight unit (empty means kg)<select value={fields.weight_unit} onChange={set("weight_unit")}>
       <option value="">—</option><option value="KG">kg</option><option value="TON">ton</option></select></label>
     {EQUIPMENT.map(code => <span key={code}><label>{code} price column<input value={fields[code]} maxLength={2}
       onChange={set(code)}/></label><label>{code} currency<select value={fields[code + "_currency"]}
       onChange={set(code + "_currency")}><option value="">From currency column or family default</option>
       {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select></label></span>)}
     <p>Saving re-reads the file with these columns. Ambiguous amounts confirmed earlier must be confirmed again.</p>
-    <button type="submit">Save column mapping</button></fieldset>
+    {proposal && <label className="op-check"><input type="checkbox" checked={reviewed}
+      onChange={e => setReviewed(e.target.checked)}/>I checked the AI proposal against the file; saving makes it my own
+      mapping and no acknowledgement is asked at activation.</label>}
+    <button type="submit" disabled={proposal && !reviewed}>Save column mapping</button></fieldset>
+    {done && <p role="status">{done}</p>}
     {problem && <p role="alert" className="field-error">{problem}</p>}<Notice error={action.error}/></form>;
 }
 
@@ -83,5 +93,5 @@ export default function MappingEditor({version, saved}: {version: TariffVersion;
     <label>Sheet<select value={current.sheet} onChange={e => setSheet(e.target.value)}>{sheets.map(s =>
       <option key={s.sheet} value={s.sheet}>{s.sheet}{s.origin ? ` (${human(s.origin)})` : " (not mapped)"}</option>)}</select></label>
     <SheetForm key={version.version_id + current.sheet} version={version.version_id} sheet={current.sheet}
-      mapping={current.mapping} saved={saved}/></details>;
+      mapping={current.mapping} proposal={current.origin === "LLM"} saved={saved}/></details>;
 }

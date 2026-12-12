@@ -152,3 +152,24 @@ it("prefills the detected mapping of a draft sheet",async()=>{
   expect((within(form).getByLabelText("40HC price column") as HTMLInputElement).value).toBe("F");
   expect((within(form).getByLabelText("Currency column") as HTMLInputElement).value).toBe("G");
 });
+
+it("asks the operator to confirm an unconfirmed AI proposal before saving it as their own and reports the rows read",async()=>{
+  const proposal={header_row:1,place_col:null,province_col:"A",district_col:"B",port_col:"C",currency_col:null,weight_col:null,
+    weight_unit:null,equipment_columns:[{equipment:"40HC",column:"F",currency:"TRY"}]};
+  const mock=stub((url,init)=>{
+    if(url.includes("/versions/v2?")) return json({...summary,content_available:true,
+      mapping:{sheets:[{sheet:"Tarife",mapping:proposal,origin:"LLM"}]},rows:[row]});
+    if(url.endsWith("/versions/v2/mapping")&&init?.method==="POST") return json({...summary,rows_count:4,mapping_source:"MANUAL"});
+    return undefined;
+  });
+  render(<TariffsPage/>);
+  await screen.findByRole("button",{name:"Draft 1"});
+  fireEvent.click(btn("Draft 1"));
+  const form=await screen.findByRole("form",{name:"Column mapping for Tarife"});
+  const save=within(form).getByRole("button",{name:"Save column mapping"}) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.click(within(form).getByLabelText(/I checked the AI proposal/));
+  fireEvent.click(save);
+  expect(await within(form).findByText("Column mapping saved; 4 rows read.")).toBeTruthy();
+  expect(mock.mock.calls.filter(([u])=>u.endsWith("/versions/v2/mapping")).length).toBe(1);
+});

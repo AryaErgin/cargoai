@@ -21,7 +21,7 @@ from database.repositories.rate_repository import (create_rate, create_rate_shee
 from database.repositories.exchange_rate_repository import create_exchange_rate
 from database.seed import seed_demo
 from database.session import build_engine
-from pricing.pricing_engine import price_quote
+from pricing.pricing_engine import persist_result, price_quote
 from pricing.models import PricingRequest
 from pricing.resolvers import resolve_location, resolve_equipment
 from pricing.exceptions import AmbiguousReference, InvalidPricingRequest, PricingError
@@ -457,6 +457,18 @@ def test_persistence_and_immutable_audit_after_new_version(session, scenario):
     assert reloaded.buy_total == Decimal("3165.00")
     assert reloaded.calculation_json == original_snapshot
     assert reloaded.calculation_json["result"]["sell_total"] == "3544.80"
+
+
+def test_persist_result_saves_once_and_only_for_the_matching_request(session, scenario):
+    request, _ = scenario
+    result = price_quote(session, request)
+    assert result.quote_id is None and session.scalar(select(func.count()).select_from(Quote)) == 0
+    with pytest.raises(PricingError):
+        persist_result(session, request.model_copy(update={"container_count": request.container_count + 1}), result)
+    persist_result(session, request, result)
+    assert session.get(Quote, result.quote_id).sell_total == result.sell_total
+    with pytest.raises(PricingError):
+        persist_result(session, request, result)
 
 
 def test_persistence_is_atomic_on_line_failure(session, scenario):

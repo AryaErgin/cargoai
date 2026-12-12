@@ -47,7 +47,7 @@ const offer = shape({quote_id: id, carrier: str, status: choice(["APPROVED","NEE
   transit_days_min: nullable(count), transit_days_max: nullable(count), free_time_text: textOrNull,
   missing_components: list(choice(components)), issue_counts: issueCounts, issue_codes: list(str)});
 export const parseComparison = shape({selected_carrier_quote_id: nullable(id), requested_currency: str, rows: list(offer)});
-const parseCustomerDraft = shape({draft_id:id, subject:str, body:str, sell_total:str, currency:str,
+const parseCustomerDraft = shape({draft_id:id, subject:str, body:str, sell_total:str, currency:str, existing: optional(bool),
   excluded_components:list(choice(components))});
 const reminders = shape({
   overdue: list(shape({rfq_id: id, reference_code:str, carrier:str, response_due_at:str, followup_count:count, can_follow_up:bool, skip_reason:optional(str)})),
@@ -105,7 +105,7 @@ export const parseD2DPreview = shape({status: choice(["PRICED","BLOCKED"]), curr
   buy_total: amount, sell_total: amount, excluded: list(str), issues: list(parseIssue), preview_token: id,
   valid_until: textOrNull});
 const parseD2DQuote = shape({quote_id: id, sell_total: str, currency: str, valid_until: textOrNull});
-const parseD2DDraft = shape({draft_id: id, subject: str, body: str, sell_total: str, currency: str});
+const parseD2DDraft = shape({draft_id: id, subject: str, body: str, sell_total: str, currency: str, existing: optional(bool)});
 export type D2DPreview = ReturnType<typeof parseD2DPreview>;
 export type D2DComponent = ReturnType<typeof d2dComponent>;
 export type D2DChoice = {overrides: Record<string, {kind: "TARIFF_ROW"; id: string}>; excluded: string[]};

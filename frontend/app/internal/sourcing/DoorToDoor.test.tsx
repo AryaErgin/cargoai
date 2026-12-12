@@ -26,7 +26,7 @@ it("shows sources, lets the operator pick an ambiguous tariff row, acknowledges 
     const body=JSON.parse(init?.body as string);
     if(url.endsWith("/door-to-door/preview")) return json(body.overrides.PICKUP ? priced : ambiguous);
     if(url.endsWith("/door-to-door/assemble")) return json({quote_id:"q1",sell_total:"3729.60",currency:"USD",valid_until:"2026-11-30",existing:false});
-    if(url.endsWith("/door-to-door/customer-draft")) return json({draft_id:"d1",subject:"Kapıdan kapıya teklif | Mersin → Shanghai",body:"Toplam: 3729.60 USD",sell_total:"3729.60",currency:"USD"});
+    if(url.endsWith("/door-to-door/customer-draft")) return json({draft_id:"d1",subject:"Kapıdan kapıya teklif | Mersin → Shanghai",body:"Toplam: 3729.60 USD",sell_total:"3729.60",currency:"USD",existing:true});
     throw Error(url);
   });vi.stubGlobal("fetch",mock);
   render(<DoorToDoor requestId="r1"/>);
@@ -54,6 +54,7 @@ it("shows sources, lets the operator pick an ambiguous tariff row, acknowledges 
     preview_token:"b".repeat(64),acknowledged_warnings:["STORED_PERCENTAGE_CHARGE"]});
   fireEvent.click(btn("Create customer draft"));
   expect(((await screen.findByLabelText("Customer email body")) as HTMLTextAreaElement).value).toBe("Toplam: 3729.60 USD");
+  expect(screen.getByText(/This draft already exists with the same content/)).toBeTruthy();
   expect(JSON.parse(mock.mock.calls.at(-1)![1]!.body as string)).toEqual({quote_id:"q1",language:"tr"});
 });
 

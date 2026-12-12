@@ -166,5 +166,8 @@ def persist_result(session: Session, request: PricingRequest, result: QuoteResul
     """Persist a PRICED result computed earlier with persist=False (sets result.quote_id)."""
     if result.status != "PRICED" or result.quote_id is not None:
         raise PricingError("Only an unsaved PRICED result can be persisted")
+    if (request.tenant_id, request.customer_id, request.requested_currency, request.container_count) != (
+            result.tenant_id, result.customer_id, result.currency, result.container_count):
+        raise PricingError("The pricing request does not match the result")
     _persist(session, request, result)
     return result

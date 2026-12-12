@@ -65,7 +65,7 @@ export default function DoorToDoor({requestId}: {requestId: string}) {
         <label>Draft language<select value={language} onChange={e => {setLanguage(e.target.value); setDraft(null);}}>
           <option value="tr">Türkçe</option><option value="en">English</option></select></label>
         <button onClick={() => void action.run(() => operator.d2dDraft(requestId, quote, language), setDraft)}>Create customer draft</button></>}
-      {draft && <><label>Customer email subject<input readOnly value={draft.subject}/></label>
+      {draft && <>{draft.existing && <p role="status">This draft already exists with the same content; no new record was saved.</p>}<label>Customer email subject<input readOnly value={draft.subject}/></label>
         <label>Customer email body<textarea readOnly rows={14} value={draft.body}/></label></>}
     </fieldset><Notice error={action.error}/></section>;
 }
