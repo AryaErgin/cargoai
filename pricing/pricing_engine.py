@@ -39,9 +39,17 @@ def _validate_context(session, request):
 
 
 def _execute_rules(session, request, buy, fx):
+    return apply_rules(select_rules(session, request), buy, fx)
+
+
+def apply_rules(selected, buy, fx):
+    """Apply already selected (slot, rule, selection) pricing rules to a buy total in the quote currency.
+
+    Shared by port-to-port pricing and door-to-door assembly so both use the same rule semantics.
+    """
     markup, margin, discount = ZERO, ZERO, ZERO
     applied = []
-    for slot, rule, selection in select_rules(session, request):
+    for slot, rule, selection in selected:
         if not isinstance(rule.value, Decimal) or not rule.value.is_finite() or rule.value < ZERO:
             raise PricingError("Pricing rule value must be finite and nonnegative")
         conversion = None
